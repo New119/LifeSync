@@ -253,3 +253,7 @@ playwright-report/
 
 # VS Code local workspace settings
 .vscode/
+
+# Test tool artifacts
+.vitest/
+*.tsbuildinfo

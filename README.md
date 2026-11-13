@@ -2,7 +2,7 @@
 
 **LifeSync** は、カレンダーと家計管理を1つにまとめるWebアプリの個人開発プロジェクトです。最初は自分専用のローカルMVPを作り、将来は認証を導入して複数ユーザー向けに一般公開することを目指します。
 
-> **現在の状態：設計・初期準備段階（v0.1）**。アプリ本体はまだ実装されていません。下記は予定する技術構成であり、動作保証済みの環境ではありません。
+> **現在の状態：LS-02 開発環境を整備（v0.1）**。health API と React の接続確認画面が動作します。予定・家計簿などの業務機能は後続Issueで実装します。
 
 ## めざす体験
 
@@ -11,7 +11,7 @@
 - 予定と支出を紐付けて、外出などに使った金額を確認できる
 - PCとスマートフォンで見やすい日本語UIを提供する
 
-## 技術スタック（予定）
+## 技術スタック
 
 | 領域 | 技術 |
 | --- | --- |
@@ -35,15 +35,87 @@
 
 ## 開発の始め方
 
-1. リポジトリをクローンしてVS Codeで開く。
-2. `docs/LifeSync_design_spec_v0.1.md` と `AGENTS.md` を読む。
-3. GitHub Issuesの **LS-01** から、依存関係に従って1件ずつ着手する。
-4. 実装が始まったら、LS-02で確定するPython/Node.jsのバージョン、インストール、起動、テストの手順をここに追記する。
+Python **3.12.x**、Node.js **22.23.5**（`.nvmrc`）、npm **10.9.9**、uv **0.13.8** を使います。
+Pythonのマイナー版は `backend/.python-version` / `requires-python` で固定します。
+採用したパッケージ・ライセンス・互換性の確認先は [依存記録](docs/dependencies.md) を参照してください。
 
-> 現時点でアプリのインストール・起動コマンドは未定です。Codexに、未検証の手順やテスト結果を「完了」と記載させないでください。
+1. リポジトリをクローンし、仕様書と `AGENTS.md` を読む。
+2. [Python](https://www.python.org/downloads/)、[Node.js](https://nodejs.org/en/download)、[uv](https://docs.astral.sh/uv/getting-started/installation/) を導入する。WindowsではPowerShellで実行でき、仮想環境のactivateは不要。WSLを使う場合はLinux版Nodeを導入し、Windows版npmを混在させない。
+3. リポジトリのルートから依存を導入する。`uv sync --locked` と `npm ci` はコミット済みのロックを使い、依存更新時以外はロックを再生成しない。
+
+```sh
+cd backend
+uv sync --locked
+cd ../frontend
+npm ci
+```
+
+環境変数の設定は不要です。`.env.example` は設定追加時のひな形です。
+SQLiteのDB・マイグレーション・初期化はLS-03で追加し、起動時のDB作成は行いません。
+
+### 起動
+
+ターミナルを2つ開き、それぞれリポジトリのルートから実行します。
+
+```sh
+cd backend
+uv run --locked python -m app
+```
+
+```sh
+cd frontend
+npm run dev
+```
+
+- React: <http://127.0.0.1:5173>（「API接続：正常」を確認）
+- API: <http://127.0.0.1:8000/api/v1/health> → `{"status":"ok"}`
+- OpenAPI: <http://127.0.0.1:8000/openapi.json>、対話ドキュメント: <http://127.0.0.1:8000/docs>
+
+どちらも `127.0.0.1` のみにbindします。停止は各ターミナルで Ctrl+C。
+Viteはポート5173が使用中なら失敗し、自動で別ポートに切り替えません。
+APIへの通信は相対パス `/api` を使い、Viteのproxyで8000へ転送します。
+`localhost` ではなく上記URLを使用してください。APIは許可外Host/Originを拒否し、CORSは追加しません。
+未認証のためbind先の変更・LAN接続・ポート転送・公開は行いません。
+
+### 検査・テスト
+
+```sh
+cd backend
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+uv run pytest
+```
+
+```sh
+cd frontend
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+`npm run test:watch` でVitestを監視実行できます。TypeScriptはstrictモードです。
+FullCalendarのテストはCIで `TZ=UTC` と `TZ=America/Los_Angeles` の2環境から実行します。
+業務画面は作成せず、テスト内の最小カレンダーで日本時間と終日予定の排他的終了を検証します。
+
+実ブラウザの起動確認（backend/frontendのサーバーを停止してから実行）：
+
+```sh
+cd frontend
+npx playwright install chromium
+npm run test:e2e
+```
+
+Linuxで共有ライブラリが不足する場合は `npx playwright install --with-deps chromium` を実行します（OSパッケージ導入に管理者権限が必要）。
+PlaywrightがAPIとViteをループバックに起動し、Chromiumで画面表示・proxy経由のhealth応答を検証して終了します。
+`npm run preview` はビルド済み静的ファイルの確認用で、API proxyはありません。API接続確認には `npm run dev` を使います。
+
+GitHub ActionsはPRとmainへのpushで同じ静的検査、空でないAPI/UIテスト、ビルド、ブラウザ起動テストを実行します。
+実行結果と未検証事項は [検証記録](docs/verification.md)、仕様との差分は [設計判断](docs/decisions.md) に残します。
 
 ## 開発の進め方
 
 作業ブランチ（例：`feat/LS-02-development-setup`）を使い、原則1 Issueを1 PRで進めます。変更内容、実施した検証、未完了事項をPRに記録します。最初のMVPでは公開・デプロイを行いません。
 
-仕様の変更・判断は後に作成する `docs/decisions.md` に記録します。
+仕様の変更・判断は `docs/decisions.md` に記録します。

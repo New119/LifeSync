@@ -1,4 +1,4 @@
-# Shared wire formats used by events and transactions.
+# Shared wire formats used by business APIs.
 import re
 from datetime import date
 from typing import Annotated, Any
@@ -44,3 +44,13 @@ def omit_unset_default(schema: dict[str, Any]) -> None:
 
 class DeleteQuery(InputModel):
     expected_version: int = Field(ge=1, le=SQLITE_MAX_INTEGER - 1, strict=False)
+
+
+def parse_month(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}", value):
+        raise ValueError("YYYY-MM required")
+    date(int(value[:4]), int(value[5:]), 1)
+    return value
+
+
+Month = Annotated[str, BeforeValidator(parse_month)]

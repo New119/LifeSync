@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from sqlalchemy import case, delete, exists, func, insert, literal, select, update
 from sqlalchemy.orm import Session
 
+from app.core.dates import month_bounds
 from app.core.errors import ApiError
 from app.db.base import utc_now
 from app.models import Category, Event, Transaction, User
@@ -40,10 +41,9 @@ def list_transactions(session: Session, user: User, query: TransactionQuery) -> 
         get_owned(session, Event, query.event_id, user)
     statement = owned_select(Transaction, user)
     if query.month:
-        year, month = int(query.month[:4]), int(query.month[5:])
-        statement = statement.where(Transaction.occurred_on >= date(year, month, 1))
-        if (year, month) != (9999, 12):
-            end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+        start, end = month_bounds(query.month)
+        statement = statement.where(Transaction.occurred_on >= start)
+        if end is not None:
             statement = statement.where(Transaction.occurred_on < end)
     for name in ("kind", "category_id", "event_id"):
         value = getattr(query, name)

@@ -1,0 +1,64 @@
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import Session
+
+from app.core.dates import month_bounds
+from app.models import Category, Transaction, User
+from app.schemas.summaries import CategoryExpense, MonthlySummary
+from app.services.budgets import budget_for_month
+from app.services.ownership import owned_select
+
+
+def monthly_summary(session: Session, user: User, month: str) -> MonthlySummary:
+    # Authentication ended its own read transaction. This boundary spans all three SELECTs.
+    # create_db_engine's sqlite3 autocommit=False emits a real BEGIN; the first SELECT pins
+    # the SQLite snapshot until this context completes (not merely an ORM logical transaction).
+    with session.begin():
+        start, end = month_bounds(month)
+        statement = owned_select(Transaction, user).where(Transaction.occurred_on >= start)
+        if end is not None:
+            statement = statement.where(Transaction.occurred_on < end)
+        filtered = statement.subquery()
+        income, expense = session.execute(
+            select(
+                func.coalesce(
+                    func.sum(case((filtered.c.kind == "income", filtered.c.amount_yen), else_=0)), 0
+                ),
+                func.coalesce(
+                    func.sum(case((filtered.c.kind == "expense", filtered.c.amount_yen), else_=0)),
+                    0,
+                ),
+            ).select_from(filtered)
+        ).one()
+        budget = budget_for_month(session, user, month)
+        # Join on both owner and category id; only nonzero expense groups are returned.
+        amount = func.sum(filtered.c.amount_yen)
+        categories = session.execute(
+            select(
+                Category.id,
+                Category.name,
+                amount.label("amount_yen"),
+            )
+            .join(
+                filtered,
+                (filtered.c.category_id == Category.id) & (filtered.c.user_id == Category.user_id),
+            )
+            .where(Category.user_id == user.id, filtered.c.kind == "expense")
+            .group_by(Category.id, Category.name, Category.sort_order)
+            .order_by(amount.desc(), Category.sort_order.asc(), Category.id.asc())
+        ).all()
+        budget_yen = budget.amount_yen if budget is not None else None
+        return MonthlySummary(
+            month=month,
+            income_yen=income,
+            expense_yen=expense,
+            balance_yen=income - expense,
+            budget_yen=budget_yen,
+            remaining_yen=budget_yen - expense if budget_yen is not None else None,
+            budget_usage_rate=expense / budget_yen
+            if budget_yen is not None and budget_yen > 0
+            else None,
+            by_category=[
+                CategoryExpense(category_id=row.id, name=row.name, amount_yen=row.amount_yen)
+                for row in categories
+            ],
+        )

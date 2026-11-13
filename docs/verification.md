@@ -167,3 +167,36 @@ Issue #6。作業ツリーに未コミット変更はなく、GitHub連携で最
 実装上の対処：関連データを先にSELECTするとSQLite読取スナップショットから書込みへの昇格競合が起こり得るため、登録は関連条件付きINSERT SELECTから開始した。既存の条件付き更新と型制約を小さな共通処理へ抽出し、予定APIの159件を維持した。月末9999-12の検索でも日付オーバーフローしないことを確認した。
 
 既存のStarlette/HTTPX非推奨警告1件は継続。ローカルpytest/E2Eは従来同様サンドボックス制約外、Chromium共有ライブラリは/tmpの検証用パスを参照。DB・秘密情報・実データ・生成物は追跡しない。CIの別タイムゾーン検査にも収支APIを追加。Windows実機・実PostgreSQL・業務画面・性能・復旧は今回未実施。CI結果はPRのChecksを参照する。
+
+## LS-07 検証記録（2026-11-13、Asia/Tokyo）
+
+Issue #7。開始時の作業ツリーはクリーン。GitHubの最新main `57d4b1f` とLS-06マージ、[mainのCI成功](https://github.com/New119/LifeSync/actions/runs/43366853279)を確認し、main同期後に `feat/LS-07-budgets-monthly-summary` を作成した。DB構造・依存版・認証・公開境界は変更していない。
+
+| 実際に実行した検査 | 結果 |
+| --- | --- |
+| `uv run ruff check .` / `ruff format --check .` | 成功、37ファイル整形済み |
+| `uv run mypy` | 29ソース成功 |
+| `uv run pytest -q` | 283件成功（新規51件＋既存232件） |
+| `TZ=America/Los_Angeles uv run pytest tests/test_events.py tests/test_transactions.py tests/test_budgets_summary.py -q` | 192件成功 |
+| 最終の空月・セキュリティ検査追加後の `TZ=America/Los_Angeles uv run pytest tests/test_budgets_summary.py -q` | 51件成功 |
+| フロントlint / typecheck / Vitest / build | 成功、既存5件成功 |
+| Playwright Chromium | 1件成功。FastAPI/Reactを127.0.0.1に起動しVite proxy経由のhealth通信を確認 |
+| `git diff --check` | 成功 |
+
+全DB検証はtmp_pathへAlembic適用した独立SQLiteと2ユーザーを使用し、開発DB・実データは使用/変更/削除していない。予算未設定GETの200/nullと0円の予算オブジェクト、整数0/1/30000/999999999、version増加・UTC監査時刻、削除204/空本文→未設定、取引保持をHTTPで確認。負数・小数（1.0含む）・bool・数値文字列・null・巨大整数・未知入力/管理列・不正月は共通422となり既存データ不変だった。更新対象なし404、重複作成と古い更新/削除versionは409、翌月への繰越なしも確認した。
+
+収入100000円、支出1200円＋800円では収支98000円。予算未設定は予算/残額/率がnull、0円は残額-2000円/率null、30000円は残額28000円/率2000÷30000となった。追加支出35000円では支出37000円/残額-7000円/率1超。空月は収支0/カテゴリ空配列、上限金額2件の支出合計1999999998円も整数で保持した。
+
+カテゴリは食費2件の合算、支出額降順・sort_order昇順・同値id昇順、収入/未使用カテゴリの除外、カテゴリ合計=expense_yenを検証。他ユーザーの大きな支出・予算は混入せず、同じ月の予算を各ユーザーが独立して作成/削除できた。偽user_idは422で拒否され、他所有者の予算は未設定と同じGET/null、更新/削除404だった。
+
+11月の前月末/月初/月末/翌月初、12月→翌年、2024年2月29日、9999年12月31日を検証。取引日のDate半開区間だけが対象で、監査日時・予定日には依存しない。米国タイムゾーンでも同じ結果となった。予定紐付け支出は月次で1回のみ計上し、取引日と金額のPATCHで対象月が移動、予定詳細の全期間合計は保持、予定削除でも月次金額は不変、取引削除後は0となった。
+
+並行テストは独立した2つのアプリ/Engine/Sessionを認可直後のBarrierで同期した。同時作成は201/409各1件・DB1行/version1、同じversionの同時更新は200/409各1件・勝者の金額/version2だった。SQLiteのAFTER UPDATEトリガーで途中ABORT、Sessionのbefore_commitで想定外失敗も注入し、金額/version/監査時刻を含むrollbackと他月不変、安全な409/500を確認した。
+
+読取一貫性はテスト用一時DBだけWALにし、月次SUM後・カテゴリSUM前に別接続の支出更新1200→5000円、予算30000→1000円、追加支出700円をAPIでコミットさせた。実sqlite3接続がautocommit=False/in_transactionであることを検査し、進行中応答は支出2000円/予算30000円/残額28000円/旧カテゴリで統一。次の応答は支出6500円/予算1000円/残額-5500円/率6.5で統一された。同じSessionという前提だけではなく、実DBのコミットを跨ぐスナップショットを検証している。通常のWALなし設定は維持する。
+
+新APIでも不正Host400/Origin403/非JSON変更415、許可Vite Origin成功、SQL・例外秘密値の非露出とrequest_idを確認。OpenAPIの4操作、201/200、DELETEの204/必須JSONヘッダー、金額範囲・必須expected_version・月次出力項目を検査し、フロントの予算/月次型を追加した。CIの米国時間検査にもLS-07を追加した。
+
+発見と対処：日付上限9999-12で翌月初を生成しない共通処理を既存取引検索と共有した。2026/11も422にするため予算パスを共通Monthで検証する構成にした。整形チェックで検出された長行・import・assertの整形は修正した。
+
+既存Starlette/HTTPX非推奨警告1件に加え、独立アプリを並列初回起動する一部実行でPydanticのaliasメタデータ警告1件が出た（API結果/競合検査は成功）。依存更新は範囲外のため行わない。ローカルpytest/E2Eは従来どおりサンドボックス制約外、Chromium共有ライブラリは/tmpを使用。実PostgreSQL・Windows実機・業務画面・性能/復旧は今回未実施。CI結果はPRのChecksを参照する。

@@ -27,6 +27,17 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
       - run: uv run pytest
+      - name: Migration and initialization CLI
+        env:
+          DATABASE_URL: sqlite:///${{ runner.temp }}/lifesync-ci.db
+          LOCAL_USER_ID: 342feaa7-05c5-4102-9d44-48b4d31117d0
+        run: |
+          uv run alembic upgrade head
+          uv run alembic current
+          uv run alembic history
+          uv run alembic check
+          uv run python -m app.db.seed
+          uv run python -m app.db.seed
 
   frontend:
     runs-on: ubuntu-latest

@@ -46,3 +46,28 @@ DB・マイグレーション、業務機能、業務E2E、指定4幅の全画�
 GitHub Actionsの実行結果はPRのChecksを参照。ローカル検証だけをCI成功とは扱わない。
 
 初回CIでは、Python用の既存 `.gitignore` の `lib/` が `frontend/src/lib/api.ts` を除外しており、TypeScriptが失敗した。フロントのソースディレクトリを除外対象から外してAPIクライアントを追跡し、追跡ファイルだけの再現検査を追加して修正した。
+
+## LS-03 検証記録（2026-11-13、Asia/Tokyo）
+
+対象：Issue #3。クリーンなmain `9d51e149` を起点に `feat/LS-03-database-setup` で実施。CLIのfetchは認証未設定で失敗したため、接続済みGitHubから最新mainを取得・照合し、一致を確認して開始した。Python・Node・依存ロックはLS-02と同じ。
+
+| 検査 | 実行結果 |
+| --- | --- |
+| `uv run ruff check .` / `ruff format --check .` | 成功 |
+| `uv run mypy` | 8ソース成功 |
+| `uv run pytest -q` | 38件成功（新規DB検証33件＋既存health5件）、約2秒 |
+| `alembic upgrade head` / `current` / `history` | 独立した `/tmp/lifesync-ls03-cli.db` に適用成功、`0001 (head)` |
+| `python -m app.db.seed` を2回実行 | ユーザー1・カテゴリ10、予定/取引/予算0をSQLで確認 |
+| `alembic check` | `No new upgrade operations detected.` |
+| フロント lint / typecheck / Vitest / build | 成功、既存5件のテスト成功 |
+| `git diff --check` | 成功 |
+
+pytestは全て `tmp_path` の独立DBへAlembicを適用して実行。5テーブルの列・NULL・主キー・UNIQUE・FK・複合FK・インデックスとモデル差分なし、空DB2個のスキーマ一致、upgrade再実行、空テストDBのdowngrade→upgradeを検証した。
+
+初期化の再実行・既存値保持・途中失敗時の全体ロールバック、接続2本と接続し直した後のFK有効・busy_timeout、別所有者のカテゴリ/予定への紐付け拒否、参照中の予定/カテゴリ/ユーザーの削除拒否を確認した。
+
+JST月初→UTCの前月末15時の往復とSQLite内のnaive保存、監査日時のUTC復元、オフセットなし拒否、終日予定の排他的終了、混在/逆転/NULL期間拒否、金額の負数/0/小数/上限超過、0円予算・月初以外・同月重複、カテゴリ種別・空名・文字数・順序、取引種別・支払方法・収入の予定紐付け制約を検証した。設定の作業ディレクトリ非依存・UUID検証も成功。
+
+発見と対処：Alembicの自動生成では独自UTC型への未定義参照とSQLite専用月初判定が生成された。履歴をアプリから独立した物理型・方言対応のextract式へ修正し、今後のUTC型生成用render hookも追加した。PostgreSQL向けオフラインSQLで `TIMESTAMP WITH TIME ZONE` / `EXTRACT` を確認。実PostgreSQL接続は未実施。
+
+既存のStarlette/HTTPX非推奨警告1件は継続している。テスト失敗はない。開発DB・実データへの操作は行っていない。DB・秘密情報はGitへ追加せず、依存の追加・更新もなし。ブラウザE2EはPRのCIで実行し、結果はChecksを参照する。Windows実機・PostgreSQL実DB・性能・バックアップ/復元・業務APIは今回未実施。

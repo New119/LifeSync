@@ -2,7 +2,7 @@
 
 **LifeSync** は、カレンダーと家計管理を1つにまとめるWebアプリの個人開発プロジェクトです。最初は自分専用のローカルMVPを作り、将来は認証を導入して複数ユーザー向けに一般公開することを目指します。
 
-> **現在の状態：LS-02 開発環境を整備（v0.1）**。health API と React の接続確認画面が動作します。予定・家計簿などの業務機能は後続Issueで実装します。
+> **現在の状態：LS-03 DB基盤を整備（v0.1）**。health API、Reactの接続確認画面、5テーブルのマイグレーションと初期データ作成が動作します。業務API・画面は後続Issueで実装します。
 
 ## めざす体験
 
@@ -50,8 +50,30 @@ cd ../frontend
 npm ci
 ```
 
-環境変数の設定は不要です。`.env.example` は設定追加時のひな形です。
-SQLiteのDB・マイグレーション・初期化はLS-03で追加し、起動時のDB作成は行いません。
+health APIの起動には環境変数は不要です。DBの作成は次の手順で明示的に行い、アプリ起動時には行いません。
+
+### DBのマイグレーション・初期化
+
+リポジトリ直下の `.env.example` を `.env` にコピーします（PowerShell: `Copy-Item .env.example .env`、bash: `cp .env.example .env`）。
+`cd backend` の後、`uv run python -c "import uuid; print(uuid.uuid4())"` でUUIDを一度だけ生成し、ルート `.env` の `LOCAL_USER_ID` に保存します。同じDBを使う間はこのIDを維持してください。変更すると別ユーザーとして初期化されます。
+
+```sh
+cd backend
+uv run alembic upgrade head
+uv run alembic current
+uv run alembic history
+uv run python -m app.db.seed
+uv run python -m app.db.seed
+uv run alembic check
+```
+
+初期化は1人のローカルユーザーと支出8・収入2カテゴリを作成し、再実行では重複せず既存の値も上書きしません。金額・取引履歴は登録しません。`LOCAL_USER_ID` 未設定・不正UUIDなら初期化は失敗します。
+
+`DATABASE_URL` 省略時は作業ディレクトリに依存せず、リポジトリ直下の `data/lifesync.db` を使います。別のローカルDBを使う場合は `.env` に `DATABASE_URL` を設定します。SQLiteの絶対パスURLはLinuxでは `sqlite:////absolute/path/db.sqlite3`、Windowsでは `sqlite:///C:/path/db.sqlite3` です。親ディレクトリはDB接続の準備時に作成します。
+
+SQLiteは各接続で外部キーを有効化し、busy_timeoutを5000msに設定します。同期Sessionを使用し、WALは有効化しません。DBはローカルディスクに置いてください。`.env` と `data/` はGit対象外です。
+
+スキーマ変更はモデル更新と `uv run alembic revision --autogenerate -m "変更の説明"` で履歴を追加し、生成内容をレビューしてから適用します。既存の適用済みリビジョンを編集しません。`alembic check` でモデルとの差分を検出できます。テストは `tmp_path` の独立DBへマイグレーションし、開発DBを削除しません。PostgreSQLはSQLのオフライン生成のみ検証済みで、実DB移行・ドライバ導入は後続Issueです。
 
 ### 起動
 

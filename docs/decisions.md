@@ -105,3 +105,15 @@
 - 監査日時・時刻予定は共通型でオフセット必須、SQLiteにはUTC naiveで保存しUTC awareへ復元。PostgreSQLはtimezone付きtimestamp。移行履歴はアプリの型に依存せず、物理型と方言対応の日付式を固定した。
 - 第5章の制約に加え、SQLiteでも文字数・version正数・金額の整数性・予算の月初をCHECKで検査する。SQLiteは数値文字列や真偽値を型変換するため、元の入力型の拒否は後続APIの厳密検証で行う。未来取引日・カテゴリ種別一致・期待versionによる原子的更新は設計どおり後続サービス/APIの責務とする。
 - 予定削除・カテゴリ削除・ユーザー削除のFKはRESTRICT。紐付け解除による取引保持のサービス処理はLS-05以降。D-01〜D-11の確定状況に変更はなく、PostgreSQL実機・認証・公開先は今回確定しない。
+
+## LS-04：API共通基盤（2026-11-13）
+
+LS-03マージ済みmainを起点にIssue #4のみ実装。DB構造・依存版・公開範囲の変更なし。追加の公開APIは `GET /api/v1/me` のみ。
+
+- 現在ユーザーはFastAPI dependencyで設定のLOCAL_USER_IDを使い、同じリクエストの同期Sessionから取得する。ヘッダー・クエリ・bodyによる所有者選択を行わない。meの未知クエリは422。ローカルユーザー未設定・不正設定・ユーザー不在・未初期化DBは503とし、認証導入前の401は追加しない。
+- Sessionの生成/closeをdependencyで統一し、サービスによる明示commitを前提とする。未commit分はclose時にrollback。Engineはアプリごとに遅延作成・終了時破棄し、healthは設定とDBから独立させる。[FastAPI公式のyield dependency](https://fastapi.tiangolo.com/tutorial/dependencies/dependencies-with-yield/) に従いfunction scopeで応答送信前にSessionを解放する。
+- 所有者共通処理は小さな型付きSELECTヘルパーに限定。詳細はidとuser_idのAND、一覧はuser_idで絞り込むSELECTを返す。API専用repository抽象やCRUDは追加しない。
+- 共通エラーは全てcode/message/fields/request_id。Pydanticの入力値・ctx・例外msgは露出させず、項目パスと安全な日本語を返す。予期しない例外はASGI境界で500へ変換し、SQL/スタックトレースを本文・共通ログに含めない。処理開始後のストリーミング障害は既送信応答を置換できないため再送しない（今回ストリーミングAPIなし）。
+- Host拒否は400、Origin・接続元拒否は403、非JSON書込みは標準の415を暫定採用。405も共通形式へ統一。IntegrityErrorは409、OperationalErrorは503。他の想定外障害は500。将来の業務入力不整合はサービス側で適切に検証し、この汎用マッピングのみに頼らない。
+- LS-02のTrustedHostMiddlewareは拒否がプレーンテキストになるため、ASGI境界の固定Host判定へ置換した。Vite proxyで使う5173とAPIの8000を許可し、Origin重複と非JSON書込みを拒否。CORSは導入しない。生の接続元127.0.0.1を確認し、転送ヘッダーを信頼しない。bindは両サーバーとも従来どおり127.0.0.1。
+- request_idは常にサーバー生成UUID。全HTTP応答のX-Request-IDとエラー本文・共通ログを対応させる。認証・外部接続のD-01/D-09は未決のまま。公開用認証やreverse proxy経由の公開を今回許可しない。

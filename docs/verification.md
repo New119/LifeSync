@@ -44,3 +44,5 @@ Playwrightは実際のAPIを `127.0.0.1:8000`、Viteを `127.0.0.1:5173` に起�
 DB・マイグレーション、業務機能、業務E2E、指定4幅の全画面検証、性能、バックアップ・復元、Safari/WebKit、スマホ実機は対応する後続Issueの範囲で未実施。Windows PowerShell上の手順も未実行。これらをMVP完成・実機利用可能と報告しない。
 
 GitHub Actionsの実行結果はPRのChecksを参照。ローカル検証だけをCI成功とは扱わない。
+
+初回CIでは、Python用の既存 `.gitignore` の `lib/` が `frontend/src/lib/api.ts` を除外しており、TypeScriptが失敗した。フロントのソースディレクトリを除外対象から外してAPIクライアントを追跡し、追跡ファイルだけの再現検査を追加して修正した。

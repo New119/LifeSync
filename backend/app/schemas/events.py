@@ -1,6 +1,6 @@
 import re
 from datetime import UTC, date, datetime
-from typing import Annotated, Any, Self
+from typing import Annotated, Self
 
 from pydantic import (
     BaseModel,
@@ -12,15 +12,7 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from app.schemas.common import InputModel
-
-
-def parse_day(value: object) -> date:
-    if type(value) is date:
-        return value
-    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
-        raise ValueError("YYYY-MM-DD required")
-    return date.fromisoformat(value)
+from app.schemas.common import SQLITE_MAX_INTEGER, Day, InputModel, Version, omit_unset_default
 
 
 def parse_instant(value: object) -> datetime:
@@ -45,13 +37,9 @@ def parse_instant(value: object) -> datetime:
         raise ValueError("Datetime out of range") from None
 
 
-Day = Annotated[date, BeforeValidator(parse_day)]
 Instant = Annotated[datetime, BeforeValidator(parse_instant)]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Note = Annotated[str, Field(max_length=2000)]
-SQLITE_MAX_INTEGER = (1 << 63) - 1
-# Leave room for the atomic version increment.
-Version = Annotated[int, Field(ge=1, le=SQLITE_MAX_INTEGER - 1)]
 PERIOD_FIELDS = {"start_at", "end_at", "start_date", "end_date"}
 
 
@@ -86,11 +74,6 @@ class EventCreate(InputModel):
         return self
 
 
-def omit_unset_default(schema: dict[str, Any]) -> None:
-    # Internal None marks omission; it is not an accepted JSON value for these fields.
-    schema.pop("default", None)
-
-
 class EventPatch(InputModel):
     expected_version: Version
     title: Title | SkipJsonSchema[None] = Field(default=None, json_schema_extra=omit_unset_default)
@@ -123,10 +106,6 @@ class EventRange(InputModel):
         if not 0 < (self.end - self.start).days <= 93:
             raise ValueError("Range must be 1..93 days")
         return self
-
-
-class DeleteQuery(InputModel):
-    expected_version: int = Field(ge=1, le=SQLITE_MAX_INTEGER - 1, strict=False)
 
 
 class EventResponse(BaseModel):

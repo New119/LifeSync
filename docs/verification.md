@@ -130,3 +130,40 @@ OpenAPIの5操作・UUIDパス・必須from/to・limit上限・出力項目・PA
 既存HTTPX非推奨警告1件は継続。ローカルpytest/E2Eは前回同様サンドボックス制約外、ブラウザライブラリは/tmpの検証用パスを使用。DB・秘密情報・実データ・生成物は追跡しない。CIでは既存検査に米国時間の予定APIテストを追加。実PostgreSQL・Windows実機・カレンダーUI・性能・収支CRUDとの結合は今回未実施。CI結果はPRのChecksを参照する。
 
 最終点検で極端に大きいexpected_version/offsetがSQLiteへのバインド時に500となることを3件の失敗テストで再現した。versionは増分の余地を残す64bit整数、offsetはSQLiteの64bit整数範囲に入力制限し、安全な422と既存データ不変を検証対象へ追加した。
+
+## LS-06 検証記録（2026-11-13、Asia/Tokyo）
+
+Issue #6。作業ツリーに未コミット変更はなく、GitHub連携で最新main `b6403c9` とLS-05マージを確認。ローカル作業内容とのtree一致・署名付きコミットのSHAを検証してmainを同期し、`feat/LS-06-transactions-api` を作成した。スキーマ・依存ロック・公開境界に変更なし。
+
+| 実際に実行した検査 | 結果 |
+| --- | --- |
+| Ruff check / format --check | 成功、29ファイル整形済み |
+| mypy | 22ソース成功 |
+| `uv run pytest -q` | 232件成功（新規73件＋既存159件）、約22秒 |
+| `TZ=America/Los_Angeles uv run pytest tests/test_events.py tests/test_transactions.py -q` | 141件成功 |
+| フロントlint / typecheck / Vitest / build | 成功、既存5件成功 |
+| Playwright Chromium | 1件成功、実React/Vite proxy/FastAPI起動・health通信を確認 |
+| `git diff --check` | 成功 |
+
+全DB検証はtmp_pathにAlembicで作った独立SQLiteで実施し、実データ・開発DBは使用しない。新規73件は収支の作成/詳細/検索/更新/削除と予定API連携をHTTPで検証する。時計はUTC 2026-11-12 15:00（JST 11/13）に固定し、JST午前0時の直前/直後では11/13取引の拒否/許可が切り替わることも確認した。米国時間でも取引日・検索結果は同じだった。
+
+金額1〜999,999,999の整数保存、0/負数/小数（1.0含む）/bool/数値文字列/null/巨大整数拒否を作成とPATCHで検査。上限額2件の支出合計1,999,999,998もintで、ページ1件でも全件合計を返した。日付・支払方法・メモ500文字・未知/管理項目・不正UUIDを検査した。
+
+2ユーザーで取引の全CRUD、関連カテゴリ/予定と検索条件の他所有者/不存在の同じ404、kind不一致422、income紐付け422、kind/category/event_idの最終状態を検証した。不正なPATCHは金額・メモ・紐付け・version・updated_atを含め変更が残らず、正しいカテゴリ/日付/金額/方法の同時変更は成功した。
+
+一覧ではmonth/kind/category/event/unlinked、month省略規則、矛盾条件422、offset上限を検証。月内54件のページ50件＋4件でもtotal=54・収入100,000円/支出1,320円で同値。他月を含む予定別53件/820円、空月0件/0円、取引日→作成日時→idの降順も確認した。他所有者の金額・件数は全て除外される。
+
+予定APIとの統合：
+
+- A：予定作成→支出登録→紐付け→別支出追加で合計1,200→2,000円、件数1→2。
+- B：予定A→Bへの付け替えと明示解除で双方の合計が更新され、解除後は対象支出が集計されない。
+- C：予定削除後も支出2件を保持し、event_id=null、version+1、updated_at更新、金額・取引日は不変。削除前のversionで取引を編集すると409。
+- D：カード購入の支出を繰り返し紐付けしてもレコードは1件。予定の全期間1,200円と購入月の一覧合計1,200円が一致。取引削除後も予定は存在し、詳細の合計・件数だけが減少。
+
+2つの独立アプリ/Engine/Sessionの認可直後をBarrierで同期して同時PATCHし、200/409各1件・勝者の金額・version=2を確認した。登録vs予定削除は201または404/削除204、紐付けPATCHvs予定削除は200または404/削除204で、不正FKや紐付け残りなし。紐付け成功後に予定が消えれば取引version=3、削除が先なら不正PATCHの増分はrollbackされversion=1となった。
+
+第二UPDATEでABORTするDBトリガーを一時DBに設定し、先行するversion確保も含め金額・監査情報が全てrollbackされることを確認。409/422/404は共通JSONでSQLを返さず、既存Host/Origin/JSON境界・予定競合/解除検査も全件成功。OpenAPIの5操作・金額integer上限・PATCHのnull規則・DELETEのContent-Type/204・一覧出力項目を確認し、TypeScript型を追加した。
+
+実装上の対処：関連データを先にSELECTするとSQLite読取スナップショットから書込みへの昇格競合が起こり得るため、登録は関連条件付きINSERT SELECTから開始した。既存の条件付き更新と型制約を小さな共通処理へ抽出し、予定APIの159件を維持した。月末9999-12の検索でも日付オーバーフローしないことを確認した。
+
+既存のStarlette/HTTPX非推奨警告1件は継続。ローカルpytest/E2Eは従来同様サンドボックス制約外、Chromium共有ライブラリは/tmpの検証用パスを参照。DB・秘密情報・実データ・生成物は追跡しない。CIの別タイムゾーン検査にも収支APIを追加。Windows実機・実PostgreSQL・業務画面・性能・復旧は今回未実施。CI結果はPRのChecksを参照する。

@@ -1,0 +1,117 @@
+import re
+from datetime import date, datetime
+from typing import Annotated, Literal, Self
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic.json_schema import SkipJsonSchema
+
+from app.schemas.common import (
+    SQLITE_MAX_INTEGER,
+    Day,
+    InputModel,
+    UUIDString,
+    Version,
+    omit_unset_default,
+)
+
+Kind = Literal["income", "expense"]
+PaymentMethod = Literal["cash", "bank", "credit_card", "other"]
+Amount = Annotated[int, Field(ge=1, le=999999999)]
+Note = Annotated[str, Field(max_length=500)]
+
+
+def parse_month(value: object) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}", value):
+        raise ValueError("YYYY-MM required")
+    date(int(value[:4]), int(value[5:]), 1)
+    return value
+
+
+Month = Annotated[str, BeforeValidator(parse_month)]
+
+
+class TransactionCreate(InputModel):
+    kind: Kind
+    amount_yen: Amount
+    occurred_on: Day
+    category_id: UUIDString
+    payment_method: PaymentMethod
+    event_id: UUIDString | None = None
+    note: Note = ""
+
+    @model_validator(mode="after")
+    def income_unlinked(self) -> Self:
+        if self.kind == "income" and self.event_id is not None:
+            raise ValueError("Income cannot link an event")
+        return self
+
+
+class TransactionPatch(InputModel):
+    expected_version: Version
+    kind: Kind | SkipJsonSchema[None] = Field(default=None, json_schema_extra=omit_unset_default)
+    amount_yen: Amount | SkipJsonSchema[None] = Field(
+        default=None, json_schema_extra=omit_unset_default
+    )
+    occurred_on: Day | SkipJsonSchema[None] = Field(
+        default=None, json_schema_extra=omit_unset_default
+    )
+    category_id: UUIDString | SkipJsonSchema[None] = Field(
+        default=None, json_schema_extra=omit_unset_default
+    )
+    payment_method: PaymentMethod | SkipJsonSchema[None] = Field(
+        default=None, json_schema_extra=omit_unset_default
+    )
+    event_id: UUIDString | None = None
+    note: Note | SkipJsonSchema[None] = Field(default=None, json_schema_extra=omit_unset_default)
+
+    @model_validator(mode="after")
+    def valid_fields(self) -> Self:
+        if self.model_fields_set == {"expected_version"}:
+            raise ValueError("At least one update required")
+        for name in self.model_fields_set - {"event_id"}:
+            if getattr(self, name) is None:
+                raise ValueError("Null not allowed")
+        return self
+
+
+class TransactionQuery(InputModel):
+    month: Month | None = None
+    kind: Kind | None = None
+    category_id: UUIDString | None = None
+    event_id: UUIDString | None = None
+    unlinked: bool = Field(default=False, strict=False)
+    limit: int = Field(default=50, ge=1, le=100, strict=False)
+    offset: int = Field(default=0, ge=0, le=SQLITE_MAX_INTEGER, strict=False)
+
+    @model_validator(mode="after")
+    def valid_filters(self) -> Self:
+        if self.month is None and self.event_id is None:
+            raise ValueError("Month required unless event specified")
+        if self.unlinked and self.event_id is not None:
+            raise ValueError("Conflicting filters")
+        return self
+
+
+class TransactionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    user_id: str
+    kind: Kind
+    amount_yen: int
+    occurred_on: date
+    category_id: str
+    payment_method: PaymentMethod
+    event_id: str | None
+    note: str
+    created_at: datetime
+    updated_at: datetime
+    version: int
+
+
+class TransactionList(BaseModel):
+    items: list[TransactionResponse]
+    total: int
+    limit: int
+    offset: int
+    income_yen: int
+    expense_yen: int

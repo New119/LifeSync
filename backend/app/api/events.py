@@ -4,8 +4,8 @@ from uuid import UUID
 from fastapi import APIRouter, Header, Query, Response
 
 from app.api.dependencies import CurrentUser, SessionDependency
+from app.schemas.common import DeleteQuery
 from app.schemas.events import (
-    DeleteQuery,
     EventCreate,
     EventDetail,
     EventList,

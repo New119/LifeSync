@@ -1,5 +1,4 @@
 from datetime import UTC, datetime, time
-from typing import NoReturn, cast
 from zoneinfo import ZoneInfo
 
 from fastapi.exceptions import RequestValidationError
@@ -19,6 +18,7 @@ from app.schemas.events import (
     EventRange,
     EventResponse,
 )
+from app.services.mutations import claim_owned, classify_missing
 from app.services.ownership import get_owned, owned_select
 
 JST = ZoneInfo("Asia/Tokyo")
@@ -83,32 +83,9 @@ def create_event(session: Session, user: User, body: EventCreate) -> EventRespon
         raise
 
 
-def classify_missing(session: Session, user: User, identifier: str) -> NoReturn:
-    get_owned(session, Event, identifier, user)
-    raise ApiError(409)
-
-
-def claim_event(session: Session, user: User, identifier: str, expected_version: int) -> Event:
-    # First database operation after the authentication read transaction ends is a write.
-    # SQLite serializes writers; the version predicate is evaluated after lock acquisition.
-    event = session.scalar(
-        update(Event)
-        .where(
-            Event.id == identifier,
-            Event.user_id == user.id,
-            Event.version == expected_version,
-        )
-        .values(version=Event.version + 1, updated_at=utc_now())
-        .returning(Event)
-    )
-    if event is None:
-        classify_missing(session, user, identifier)
-    return cast(Event, event)
-
-
 def patch_event(session: Session, user: User, identifier: str, body: EventPatch) -> EventResponse:
     try:
-        event = claim_event(session, user, identifier, body.expected_version)
+        event = claim_owned(session, Event, user, identifier, body.expected_version)
         changes = body.model_dump(exclude_unset=True, exclude={"expected_version"})
         if (
             body.all_day is not None
@@ -135,7 +112,7 @@ def patch_event(session: Session, user: User, identifier: str, body: EventPatch)
             .returning(Event.id)
         )
         if updated is None:
-            classify_missing(session, user, identifier)
+            classify_missing(session, Event, user, identifier)
         session.refresh(event)
         response = EventResponse.model_validate(event)
         session.commit()
@@ -147,7 +124,7 @@ def patch_event(session: Session, user: User, identifier: str, body: EventPatch)
 
 def delete_event(session: Session, user: User, identifier: str, expected_version: int) -> None:
     try:
-        claim_event(session, user, identifier, expected_version)
+        claim_owned(session, Event, user, identifier, expected_version)
         session.execute(
             update(Transaction)
             .where(
@@ -166,7 +143,7 @@ def delete_event(session: Session, user: User, identifier: str, expected_version
             .returning(Event.id)
         )
         if deleted is None:
-            classify_missing(session, user, identifier)
+            classify_missing(session, Event, user, identifier)
         session.commit()
     except Exception:
         session.rollback()

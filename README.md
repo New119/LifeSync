@@ -2,7 +2,7 @@
 
 **LifeSync** は、カレンダーと家計管理を1つにまとめるWebアプリの個人開発プロジェクトです。最初は自分専用のローカルMVPを作り、将来は認証を導入して複数ユーザー向けに一般公開することを目指します。
 
-> **現在の状態：LS-04 API共通基盤を整備（v0.1）**。health、現在ユーザーAPI、DB初期化、共通エラー・所有者分離が動作します。業務API・画面は後続Issueで実装します。
+> **現在の状態：LS-05 予定APIを整備（v0.1）**。予定CRUD・期間検索が利用できます。カレンダー画面・収支API・予算APIは後続Issueで実装します。
 
 ## めざす体験
 
@@ -115,6 +115,34 @@ APIエラーは `{"error":{"code":"…","message":"日本語メッセージ","fi
 Hostは `127.0.0.1`（ポートなし/8000/5173）、Originは `http://127.0.0.1:8000` / `http://127.0.0.1:5173` のみを許可します。OriginなしのローカルCLIは利用できます。接続元も127.0.0.1に制限し、重複Host/Originを拒否、転送ヘッダーはユーザー選択や接続元判定に使いません。POST/PUT/PATCH/DELETEは `application/json` 必須（charsetパラメータ可、空bodyのDELETEも同様）です。
 
 これはローカル専用の仕組みです。reverse proxy経由の公開や認証の代用に使用しません。認証方式・公開範囲は未決のままです。テスト用ルートは独立したテストアプリだけに登録し、実アプリには公開しません。
+
+### 予定API（LS-05）
+
+DB初期化・LOCAL_USER_ID設定後、`/docs` またはHTTPクライアントから使用できます。
+
+| Method | パス | 正常応答 |
+| --- | --- | --- |
+| GET | `/api/v1/events?from=2026-11-01&to=2026-12-01` | 200、items/total/limit/offset |
+| POST | `/api/v1/events` | 201、作成した予定 |
+| GET | `/api/v1/events/{id}` | 200、予定＋全期間の紐付け支出合計・件数 |
+| PATCH | `/api/v1/events/{id}` | 200、更新した予定 |
+| DELETE | `/api/v1/events/{id}?expected_version=1` | 204、本文なし |
+
+POST例（時刻付き）：
+
+```json
+{"title":"外出","all_day":false,"start_at":"2026-11-22T10:00:00+09:00","end_at":"2026-11-22T12:00:00+09:00","start_date":null,"end_date":null,"note":""}
+```
+
+終日は `all_day:true`、`start_date:"2026-11-22"`、`end_date:"2026-11-23"`、日時2項目はnullにします。終了日は含まず、この例は11/22だけの予定です。日付はYYYY-MM-DD、時刻は秒・UTCオフセット必須のRFC3339（小数秒は最大6桁）。保存はUTC、出力時刻はZ表記です。終日は日付のまま保持します。
+
+検索はJSTの00:00を境界とする半開区間です。開始日が範囲外でも期間が重なれば取得します。最大93日、limitは既定50・最大100、offsetは0以上。totalはページ外を含む所有者・期間一致件数です。一覧順は暫定で作成日時降順・同値時id降順です。
+
+PATCH例は `{"expected_version":1,"title":"変更"}`。未指定項目は保持し、nullは期間のnullable項目だけに指定できます。種別を切り替えるときはall_dayと期間4項目をすべて送り、不要な側をnullにします。変更項目なしのPATCHは422です。id・user_id・監査日時・version・集計値は入力できません。
+
+更新・削除にはexpected_versionが必須です。SQLiteの整数範囲に合わせ、expected_versionは1〜9223372036854775806、offsetは0〜9223372036854775807です。古いversionは409、他所有者・不存在は404です。削除も `Content-Type: application/json` を必ず付けてください（空body可）。予定削除では取引自体は残し、紐付けだけを同一トランザクションで解除して取引のversionとupdated_atを更新します。途中失敗では全操作をrollbackします。
+
+予定詳細の `linked_expense_total_yen` / `linked_expense_count` は全期間の支出が対象です。現時点ではテストDBへ直接投入した取引で検証しており、収支CRUDとの結合はLS-06で行います。フロントの型は `src/types/events.ts`、API契約は実行中のOpenAPIを参照してください。
 
 ### 検査・テスト
 

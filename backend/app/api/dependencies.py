@@ -48,6 +48,10 @@ def get_current_user(settings: SettingsDependency, session: SessionDependency) -
     user = session.get(User, str(settings.local_user_id))
     if user is None:
         raise ApiError(503)
+    # End the read-only identity snapshot before a service's first conditional write.
+    # Detach first so accessing user.id cannot silently start another read transaction.
+    session.expunge(user)
+    session.rollback()
     return user
 
 

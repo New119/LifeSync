@@ -6,8 +6,10 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, Query
 from pydantic import BaseModel
 
+from app.api.budgets import router as budgets_router
 from app.api.dependencies import CurrentUser
 from app.api.events import router as events_router
+from app.api.summaries import router as summaries_router
 from app.api.transactions import router as transactions_router
 from app.core.errors import ERRORS, ErrorResponse, install_error_handlers
 from app.core.security import LocalBoundary
@@ -41,6 +43,8 @@ def create_app() -> FastAPI:
     install_error_handlers(app)
     app.include_router(events_router)
     app.include_router(transactions_router)
+    app.include_router(budgets_router)
+    app.include_router(summaries_router)
 
     @app.get("/api/v1/health", response_model=HealthResponse, tags=["health"])
     def health() -> HealthResponse:

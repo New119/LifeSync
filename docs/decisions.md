@@ -143,3 +143,17 @@ Issue #6のみ実装。5つのtransactions APIを追加し、既存スキーマ�
 - 登録では最初のSQLを関連存在・所有者・カテゴリkind条件付きINSERT SELECT RETURNINGとする。事前SELECTからのSQLiteロック昇格や、FK違反を先に発生させて誤った409を返すことを避ける。挿入0件のとき所有者ヘルパーで404/422を分類する。[SQLAlchemy公式のINSERT SELECT](https://docs.sqlalchemy.org/en/21/core/dml.html#sqlalchemy.sql.expression.Insert.from_select) を使用し、業務列以外のid/監査/versionはサーバーで設定する。
 - 収支の新規登録/紐付け変更と予定削除の独立2接続競合も検証し、成功時は予定削除側が解除し、予定が先に消えた場合は404・書込みrollbackとなる。二重計上を避け、カード支払予定は生成しない。
 - 標準のページ順とnull規則、version/offsetの整数上限はLS-05を引き継ぐ。極端な数値・未知項目・管理列入力は422。D-01〜D-11の確定状況や認証・公開先は変更しない。
+
+## LS-07：月間予算・月次集計（2026-11-13）
+
+Issue #7のみ実装。既存budgets/transactions/categoriesと共通Dependency・所有者処理・エラーを再利用する。DB構造・マイグレーション・依存版・認証・公開境界・金額の計上ルールに変更はない。画面・カテゴリ別予算・繰越は追加しない。
+
+- 月形式の厳密検証をschemas.common.Monthへ移し、月初/翌月初をcore.dates.month_boundsへ共通化した。取引検索と月次集計は同じDate半開区間を使う。9999-12では上限境界を生成せず月初以上とし、dateの表現範囲内を検索する。
+- 予算入力は金額と必須expected_versionのみ。nullならINSERT、整数ならuser_id/month_start/versionを条件にUPDATE RETURNINGしversion+1。新規作成の事前SELECTは行わずUNIQUE制約で201/409を決める。削除も同じ条件のDELETE RETURNING。0件の場合だけ所有者と月で照会し、未存在404／version競合409へ分類する。共通mutation関数はidをキーにするため、月をキーにする予算では同じ方針を小さな専用処理で実装した。
+- GETは設計書どおりmonth/budget:nullまたはオブジェクト。予算オブジェクトは既存取引APIと同じ共通列全てを返し、PUTはそのオブジェクトを直接返す契約を暫定採用した。未設定・0円・超過は明示的にNoneを判定し、削除で取引を変更しない。更新対象なし404は今回の依頼の「存在しない対象404」に従う。
+- 月次は1つのsession.begin境界の中で収支SUM、予算取得、カテゴリSUMを行う。既存SQLite設定のsqlite3.autocommit=Falseによる実トランザクションを用い、最初のSELECTで確定した読取スナップショットを最後まで保持する。認可用読取は既存Dependencyが終了させる。金額は整数、消化率だけ除算し、API側の丸めは加えない。月間収支を口座残高とは扱わない。
+- カテゴリはexpenseのみ、取引とカテゴリの所有者・IDでJOINする。支出額降順→sort_order昇順→id昇順とし、最後のidを安定化用の暫定タイブレークに採用。カテゴリ合計と月支出は同じ取引条件・スナップショットから取得する。予定の集計値を加算しない。
+- 不正な2026/11も依頼どおり422にするため、予算ルートではmonthのpath converterを用いてから共通Monthで検証する。OpenAPIの公開パスは通常の{month}のまま。未知クエリ/入力、管理列、非JSON変更を既存基盤で拒否し、DELETEのJSONヘッダーと204本文なしも維持する。
+- 並行読取テストでは、一時DBだけWALに切り替え、集計SELECT間に別アプリ/Engineの収支更新・予算更新・支出登録を実際にコミットさせた。集計中は旧値で統一され、次のリクエストは新値で統一される。通常運用のWALなし設定は維持する。PostgreSQL実機や同DBの分離レベルは今回対象外で、移行時に読取一貫性の再検証が必要。
+
+設計書との業務仕様の差分なし。上記のレスポンス詳細・タイブレークはAPI契約の補足であり、D-01〜D-11の確定状況を変更しない。

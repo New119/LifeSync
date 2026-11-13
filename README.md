@@ -2,7 +2,7 @@
 
 **LifeSync** は、カレンダーと家計管理を1つにまとめるWebアプリの個人開発プロジェクトです。最初は自分専用のローカルMVPを作り、将来は認証を導入して複数ユーザー向けに一般公開することを目指します。
 
-> **現在の状態：LS-06 収支API・予定連携を整備（v0.1）**。予定と収支のCRUD・検索・紐付けが利用できます。業務画面・予算・月次サマリーは後続Issueで実装します。
+> **現在の状態：LS-07 月間予算・月次集計APIを整備（v0.1）**。予定・収支・予算の管理と月次集計を利用できます。業務画面は後続Issueで実装します。
 
 ## めざす体験
 
@@ -171,6 +171,27 @@ POST例（category_idは初期化済みの自分の支出カテゴリUUIDに置�
 PATCH例は `{"expected_version":1,"amount_yen":800}`。未指定項目は保持し、event_idだけnullで解除できます。予定の新規紐付け・付け替え、kind/category変更後の最終状態も同じトランザクションで検証します。expense→incomeへ変更する場合は収入カテゴリを指定し、紐付きならevent_id:nullも同時に送ります。自動解除で不正入力を補正しません。
 
 更新・削除は予定APIと同じversion条件を使い、古いversionは409、失敗時は監査日時・versionを含めrollbackします。DELETEはJSONヘッダー必須・空body可。取引削除では予定を消しません。予定削除では取引が保持され紐付けだけ外れ、取引versionが増加するため、開いていた取引の編集には最新値の再取得が必要です。API型は `src/types/transactions.ts` を参照してください。
+
+### 月間予算・月次集計API（LS-07）
+
+| Method | パス | 正常応答 |
+| --- | --- | --- |
+| GET | `/api/v1/budgets/2026-11` | 200、monthとbudget（未設定はnull） |
+| PUT | `/api/v1/budgets/2026-11` | 新規201／更新200、予算オブジェクト |
+| DELETE | `/api/v1/budgets/2026-11?expected_version=1` | 204、本文なし |
+| GET | `/api/v1/summaries/monthly?month=2026-11` | 200、月次収支・予算・カテゴリ別支出 |
+
+monthは厳密なYYYY-MM。予算作成は `{"amount_yen":30000,"expected_version":null}`、更新は `{"amount_yen":35000,"expected_version":1}` を送ります。expected_versionの省略は422、更新対象なしは404、重複作成・古いversionは409です。金額は0〜999,999,999の整数のみ許可し、小数・bool・文字列・null・管理項目を拒否します。DELETEもJSONのContent-Typeとexpected_versionが必須です。
+
+GETは `{"month":"2026-11","budget":null}` またはbudgetに予算オブジェクトを返します。PUTは予算オブジェクトを直接返します。予算オブジェクトにはid/user_id/month_start/amount_yen/created_at/updated_at/versionが含まれ、month_startは月初、監査日時はUTCです。所有者はサーバー設定の現在ユーザーから取得します。翌月へ繰り越さず、予算削除でも取引は保持します。
+
+月次集計はmonth/timezone/currency、income_yen（収入）、expense_yen（支出）、balance_yen（収入−支出）、budget_yen、remaining_yen（予算−支出）、budget_usage_rate（支出÷予算）、by_categoryを返します。balance_yenは月間収支であり、銀行口座残高ではありません。金額の保存・SUM・差分は整数円です。消化率のみ浮動小数点で計算し、APIでは丸めません。
+
+予算未設定ではbudget_yen/remaining_yen/budget_usage_rateの全てがnullです。0円予算はbudgetオブジェクトを持ち、budget_yen=0、remaining_yen=0−支出、消化率だけnullです。正の予算では消化率を計算し、超過した残額は負数、消化率は1を超える値を保持します。空月の収支は0、カテゴリ内訳は空配列です。
+
+by_categoryはcategory_id/name/amount_yenを持ち、支出があるカテゴリのみを支出額降順・sort_order昇順・id昇順で返します。内訳合計はexpense_yenと一致します。取引日occurred_onを日付のまま月初以上・翌月初未満で検索し、予定日・監査日時・カード引落日は使いません。9999-12では表現上限まで検索します。予定に紐付いた支出も元の取引を1回だけ集計します。
+
+月次の全SELECTは明示的な1つの読取トランザクションで行います。SQLite接続のautocommit=Falseにより実際のDBトランザクションとスナップショットを維持します。予算はUNIQUE(user_id, month_start)、更新・削除は所有者/月/versionを条件にした原子的操作で競合を検出し、失敗はrollbackします。DBスキーマ・WAL設定・依存関係は変更していません。型は `src/types/budgets.ts` / `src/types/summaries.ts`、契約は `/openapi.json` を参照してください。
 
 ### 検査・テスト
 

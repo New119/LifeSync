@@ -1,14 +1,14 @@
-import re
 from datetime import date, datetime
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from app.schemas.common import (
     SQLITE_MAX_INTEGER,
     Day,
     InputModel,
+    Month,
     UUIDString,
     Version,
     omit_unset_default,
@@ -18,16 +18,6 @@ Kind = Literal["income", "expense"]
 PaymentMethod = Literal["cash", "bank", "credit_card", "other"]
 Amount = Annotated[int, Field(ge=1, le=999999999)]
 Note = Annotated[str, Field(max_length=500)]
-
-
-def parse_month(value: object) -> str:
-    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}", value):
-        raise ValueError("YYYY-MM required")
-    date(int(value[:4]), int(value[5:]), 1)
-    return value
-
-
-Month = Annotated[str, BeforeValidator(parse_month)]
 
 
 class TransactionCreate(InputModel):

@@ -71,3 +71,29 @@ JST月初→UTCの前月末15時の往復とSQLite内のnaive保存、監査日�
 発見と対処：Alembicの自動生成では独自UTC型への未定義参照とSQLite専用月初判定が生成された。履歴をアプリから独立した物理型・方言対応のextract式へ修正し、今後のUTC型生成用render hookも追加した。PostgreSQL向けオフラインSQLで `TIMESTAMP WITH TIME ZONE` / `EXTRACT` を確認。実PostgreSQL接続は未実施。
 
 既存のStarlette/HTTPX非推奨警告1件は継続している。テスト失敗はない。開発DB・実データへの操作は行っていない。DB・秘密情報はGitへ追加せず、依存の追加・更新もなし。ブラウザE2EはPRのCIで実行し、結果はChecksを参照する。Windows実機・PostgreSQL実DB・性能・バックアップ/復元・業務APIは今回未実施。
+
+## LS-04 検証記録（2026-11-13、Asia/Tokyo）
+
+Issue #4。開始時のmainと作業ツリーはクリーン、GitHub連携で最新main `7c4231a` とLS-03のPR #22のマージ完了を確認した。専用ブランチは `feat/LS-04-api-foundation`。
+
+| 検査 | 実際の結果 |
+| --- | --- |
+| Ruff check / format --check | 成功、19ファイル整形済み |
+| mypy | 14ソース成功 |
+| pytest -q | 91件成功（新規53件＋既存38件）、約6秒 |
+| フロント lint / typecheck / npm test / build | 成功、既存UI5件成功 |
+| Playwright Chromium | 実サーバーでReact描画・Vite proxyのhealth接続、1件成功 |
+
+一時SQLiteへAlembicを適用し、2ユーザーと各ユーザーのカテゴリ/予定を作成。meの返却4項目、ID未設定・不在・不正UUID・未初期化DB・不正URLで安全な503、healthの設定/DB非依存、ヘッダー偽装でユーザーが切り替わらないことを確認した。アプリ終了時のEngine破棄も検証した。
+
+所有者ヘルパーを使うテスト専用ルートで、所有者自身の取得、他所有者/不存在の同じ404本文、一覧の分離、current_user overrideによる2ユーザーの切替を確認。本番アプリにテストルートがないことも確認した。
+
+user_id・created_at・updated_at・version・未知項目の拒否、文字列/真偽値/小数等の型違反、値域、壊れたJSON、query検証をHTTPで検査。400/403/404/409/422/500/503と405/415の共通JSON、UUIDのrequest_idとヘッダーの一致、クライアントrequest_idを無視する動作を確認した。
+
+不正Host・未許可/null/異なるポートのOrigin・重複Host/Origin、非ループバック/接続元なし、転送ヘッダー偽装、POST/PUT/PATCH/DELETEの非JSONを拒否。許可されたVite Origin/HostとJSON charset指定は成功。CORSワイルドカードは追加していない。
+
+実際のDB一意制約違反は409、未初期化DBは503、RuntimeErrorと応答モデル不整合は500となり、SQL・例外詳細・入力値が本文へ漏れないことを検査。共通ログも秘密値を含まずrequest_idで対応付けできた。例外前flushはrollbackされ、後続リクエストのSessionも正常だった。OpenAPIのme/共通エラー契約を確認し、フロント型を追加した。
+
+発見と対処：既存のHostミドルウェアはプレーンテキスト拒否になるため共通ASGI境界に置換。未知クエリを無視しないme用モデルを導入。接続元欠落時も安全に403とするよう修正。既存healthテストは合成接続元testclientから127.0.0.1指定へ変更した。
+
+既存のStarlette/HTTPX非推奨警告1件は継続。ローカルのpytest/E2Eは前回同様サンドボックス制約外で実行し、Chromium共有ライブラリは/tmpの検証用パスを使用した。開発DB・実データへアクセスせず、スキーマ・ロック更新なし。Windows実機・認証・実機スマホ・公開環境・業務CRUDは今回未検証/対象外。CI結果はPRのChecksを参照する。

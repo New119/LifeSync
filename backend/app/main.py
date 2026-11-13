@@ -1,33 +1,52 @@
-from collections.abc import Awaitable, Callable
-from typing import Literal
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from threading import Lock
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, Query
 from pydantic import BaseModel
-from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.responses import Response
 
-app = FastAPI(title="LifeSync", version="0.1.0")
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
-
-
-@app.middleware("http")
-async def check_origin(
-    request: Request, call_next: Callable[[Request], Awaitable[Response]]
-) -> Response:
-    origin = request.headers.get("origin")
-    if origin is not None and origin not in {
-        "http://127.0.0.1:5173",
-        "http://127.0.0.1:8000",
-    }:
-        return JSONResponse({"detail": "Origin is not allowed"}, status_code=403)
-    return await call_next(request)
+from app.api.dependencies import CurrentUser
+from app.core.errors import ERRORS, ErrorResponse, install_error_handlers
+from app.core.security import LocalBoundary
+from app.schemas.me import MeQuery, MeResponse
 
 
 class HealthResponse(BaseModel):
     status: Literal["ok"]
 
 
-@app.get("/api/v1/health", response_model=HealthResponse, tags=["health"])
-def health() -> HealthResponse:
-    return HealthResponse(status="ok")
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    try:
+        yield
+    finally:
+        if app.state.db_engine is not None:
+            app.state.db_engine.dispose()
+            app.state.db_engine = None
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="LifeSync",
+        version="0.1.0",
+        lifespan=lifespan,
+        responses={status: {"model": ErrorResponse} for status in ERRORS},
+    )
+    app.state.db_engine = None
+    app.state.engine_lock = Lock()
+    app.add_middleware(LocalBoundary)
+    install_error_handlers(app)
+
+    @app.get("/api/v1/health", response_model=HealthResponse, tags=["health"])
+    def health() -> HealthResponse:
+        return HealthResponse(status="ok")
+
+    @app.get("/api/v1/me", response_model=MeResponse, tags=["user"])
+    def me(current_user: CurrentUser, query: Annotated[MeQuery, Query()]) -> MeResponse:
+        return MeResponse.model_validate(current_user)
+
+    return app
+
+
+app = create_app()

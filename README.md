@@ -2,7 +2,7 @@
 
 **LifeSync** は、カレンダーと家計管理を1つにまとめるWebアプリの個人開発プロジェクトです。最初は自分専用のローカルMVPを作り、将来は認証を導入して複数ユーザー向けに一般公開することを目指します。
 
-> **現在の状態：LS-03 DB基盤を整備（v0.1）**。health API、Reactの接続確認画面、5テーブルのマイグレーションと初期データ作成が動作します。業務API・画面は後続Issueで実装します。
+> **現在の状態：LS-04 API共通基盤を整備（v0.1）**。health、現在ユーザーAPI、DB初期化、共通エラー・所有者分離が動作します。業務API・画面は後続Issueで実装します。
 
 ## めざす体験
 
@@ -92,12 +92,29 @@ npm run dev
 - React: <http://127.0.0.1:5173>（「API接続：正常」を確認）
 - API: <http://127.0.0.1:8000/api/v1/health> → `{"status":"ok"}`
 - OpenAPI: <http://127.0.0.1:8000/openapi.json>、対話ドキュメント: <http://127.0.0.1:8000/docs>
+- 現在ユーザー: <http://127.0.0.1:8000/api/v1/me>（DB初期化とLOCAL_USER_ID設定後）
 
 どちらも `127.0.0.1` のみにbindします。停止は各ターミナルで Ctrl+C。
 Viteはポート5173が使用中なら失敗し、自動で別ポートに切り替えません。
 APIへの通信は相対パス `/api` を使い、Viteのproxyで8000へ転送します。
 `localhost` ではなく上記URLを使用してください。APIは許可外Host/Originを拒否し、CORSは追加しません。
 未認証のためbind先の変更・LAN接続・ポート転送・公開は行いません。
+
+### API共通基盤（LS-04）
+
+`/api/v1/me` は設定の `LOCAL_USER_ID` からDBのユーザーを取得し、`id / display_name / timezone / currency` だけを返します。ヘッダーによるユーザー切替はありません。未知のクエリ（`user_id` 等）は422です。ID未設定・不正UUID・ユーザー不在・DB未初期化は内部設定を含まない503となります。healthは引き続きDB・設定に依存せず動作します。
+
+今後のルートは `app.api.dependencies` の `CurrentUser` / `SessionDependency` を使用します。Sessionはリクエスト単位で共有され、処理終了時にcloseし未コミット分をrollbackします。自動commitは行わず、サービスがトランザクションの完結を担います。Engineは必要時に作成し終了時にdisposeします。DB接続設定変更後はサーバーを再起動してください。
+
+詳細取得は `get_owned(session, Model, id, current_user)`、一覧は `owned_select(Model, current_user)` を使い、必ず所有者で絞ってから追加条件を適用します。他所有者と不存在はいずれも同じ404です。入力は `InputModel`（未知フィールド拒否・strict）を継承し、許可する業務項目だけを定義します。`user_id` や監査列は追加しません。日付等のJSON入力形式は実装するAPIで個別に設計してください。
+
+APIエラーは `{"error":{"code":"…","message":"日本語メッセージ","fields":[],"request_id":"UUID"}}` に統一します。400/403/404/409/422/500/503に加え、メソッド不許可は405、変更系の非JSONは415です。422のfieldsには項目パスと安全な共通メッセージを返し、入力値・SQL・例外本文を返しません。OpenAPIとフロントの `src/types/api.ts` に型を定義しています。
+
+サーバーが発行した `X-Request-ID` はエラー本文にも含まれます。クライアント指定のIDは採用しません。共通エラーログはrequest_id・code・statusだけを記録します。
+
+Hostは `127.0.0.1`（ポートなし/8000/5173）、Originは `http://127.0.0.1:8000` / `http://127.0.0.1:5173` のみを許可します。OriginなしのローカルCLIは利用できます。接続元も127.0.0.1に制限し、重複Host/Originを拒否、転送ヘッダーはユーザー選択や接続元判定に使いません。POST/PUT/PATCH/DELETEは `application/json` 必須（charsetパラメータ可、空bodyのDELETEも同様）です。
+
+これはローカル専用の仕組みです。reverse proxy経由の公開や認証の代用に使用しません。認証方式・公開範囲は未決のままです。テスト用ルートは独立したテストアプリだけに登録し、実アプリには公開しません。
 
 ### 検査・テスト
 

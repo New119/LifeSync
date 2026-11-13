@@ -489,3 +489,19 @@ def test_range_datetime_limits_and_lowercase_rfc3339(api):
         client, TIMED | {"start_at": "2026-11-22t01:00:00z", "end_at": "2026-11-22t02:00:00z"}
     )
     assert result["start_at"] == "2026-11-22T01:00:00Z"
+
+
+@pytest.mark.parametrize("operation", ["patch", "delete", "list"])
+def test_oversized_database_integer_is_validation_error(api, operation):
+    client = api[0]
+    row = created(client)
+    if operation == "patch":
+        response = client.patch(
+            f"{URL}/{row['id']}", json={"expected_version": 10**100, "title": "overflow"}
+        )
+    elif operation == "delete":
+        response = remove(client, row["id"], 10**100)
+    else:
+        response = listing(client, offset=10**100)
+    error(response, 422)
+    assert client.get(f"{URL}/{row['id']}").json()["version"] == 1

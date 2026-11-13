@@ -49,7 +49,9 @@ Day = Annotated[date, BeforeValidator(parse_day)]
 Instant = Annotated[datetime, BeforeValidator(parse_instant)]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Note = Annotated[str, Field(max_length=2000)]
-Version = Annotated[int, Field(ge=1)]
+SQLITE_MAX_INTEGER = (1 << 63) - 1
+# Leave room for the atomic version increment.
+Version = Annotated[int, Field(ge=1, le=SQLITE_MAX_INTEGER - 1)]
 PERIOD_FIELDS = {"start_at", "end_at", "start_date", "end_date"}
 
 
@@ -114,7 +116,7 @@ class EventRange(InputModel):
     end: Day = Field(alias="to")
     # Query values are strings by definition; only these numeric parameters allow parsing.
     limit: int = Field(default=50, ge=1, le=100, strict=False)
-    offset: int = Field(default=0, ge=0, strict=False)
+    offset: int = Field(default=0, ge=0, le=SQLITE_MAX_INTEGER, strict=False)
 
     @model_validator(mode="after")
     def valid_range(self) -> Self:
@@ -124,7 +126,7 @@ class EventRange(InputModel):
 
 
 class DeleteQuery(InputModel):
-    expected_version: int = Field(ge=1, strict=False)
+    expected_version: int = Field(ge=1, le=SQLITE_MAX_INTEGER - 1, strict=False)
 
 
 class EventResponse(BaseModel):

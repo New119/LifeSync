@@ -140,7 +140,7 @@ POST例（時刻付き）：
 
 PATCH例は `{"expected_version":1,"title":"変更"}`。未指定項目は保持し、nullは期間のnullable項目だけに指定できます。種別を切り替えるときはall_dayと期間4項目をすべて送り、不要な側をnullにします。変更項目なしのPATCHは422です。id・user_id・監査日時・version・集計値は入力できません。
 
-更新・削除にはexpected_versionが必須です。古いversionは409、他所有者・不存在は404です。削除も `Content-Type: application/json` を必ず付けてください（空body可）。予定削除では取引自体は残し、紐付けだけを同一トランザクションで解除して取引のversionとupdated_atを更新します。途中失敗では全操作をrollbackします。
+更新・削除にはexpected_versionが必須です。SQLiteの整数範囲に合わせ、expected_versionは1〜9223372036854775806、offsetは0〜9223372036854775807です。古いversionは409、他所有者・不存在は404です。削除も `Content-Type: application/json` を必ず付けてください（空body可）。予定削除では取引自体は残し、紐付けだけを同一トランザクションで解除して取引のversionとupdated_atを更新します。途中失敗では全操作をrollbackします。
 
 予定詳細の `linked_expense_total_yen` / `linked_expense_count` は全期間の支出が対象です。現時点ではテストDBへ直接投入した取引で検証しており、収支CRUDとの結合はLS-06で行います。フロントの型は `src/types/events.ts`、API契約は実行中のOpenAPIを参照してください。
 

@@ -106,9 +106,9 @@ Issue #5。開始時main `8f8d328` とGitHubの最新mainの一致・LS-04完了
 | --- | --- |
 | `uv run ruff check .` / `ruff format --check .` | 成功、23ファイル整形済み |
 | `uv run mypy` | 17ソース成功 |
-| `uv run pytest -q` | 156件成功（新規65件＋既存91件） |
-| 最終DELETEヘッダー/OpenAPI検証追加後の `pytest tests/test_events.py -q` | 65件成功 |
-| `TZ=America/Los_Angeles uv run pytest tests/test_events.py -q` | 65件成功 |
+| `uv run pytest -q` | 159件成功（新規68件＋既存91件） |
+| 最終DELETEヘッダー/OpenAPI検証追加後の `pytest tests/test_events.py -q` | 68件成功 |
+| `TZ=America/Los_Angeles uv run pytest tests/test_events.py -q` | 68件成功 |
 | フロント lint / typecheck / Vitest / build | 成功、既存5件成功 |
 | Playwright Chromium起動テスト | 1件成功。ReactとVite proxy経由の実health通信を確認 |
 | `git diff --check` | 成功 |
@@ -128,3 +128,5 @@ OpenAPIの5操作・UUIDパス・必須from/to・limit上限・出力項目・PA
 実装上の対処：SQLiteの認可読取スナップショットを業務書込みへ持ち越さず、Userをdetachして読取を終了し、最初の条件付きUPDATEから書込トランザクションを開始する構成にした。並行処理検査でロック昇格による503にならず200/409になることを実証した。PATCHの「省略可だがnull不可」もOpenAPIと実処理で一致させた。
 
 既存HTTPX非推奨警告1件は継続。ローカルpytest/E2Eは前回同様サンドボックス制約外、ブラウザライブラリは/tmpの検証用パスを使用。DB・秘密情報・実データ・生成物は追跡しない。CIでは既存検査に米国時間の予定APIテストを追加。実PostgreSQL・Windows実機・カレンダーUI・性能・収支CRUDとの結合は今回未実施。CI結果はPRのChecksを参照する。
+
+最終点検で極端に大きいexpected_version/offsetがSQLiteへのバインド時に500となることを3件の失敗テストで再現した。versionは増分の余地を残す64bit整数、offsetはSQLiteの64bit整数範囲に入力制限し、安全な422と既存データ不変を検証対象へ追加した。

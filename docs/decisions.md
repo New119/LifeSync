@@ -131,3 +131,15 @@ Issue #5の予定CRUD・期間検索のみ実装。既存events/transactionsとL
 - DELETEのJSON必須ヘッダーもOpenAPIへ明記し、204は本文なし。認証・一般公開・画面・収支CRUDは追加しない。D-01〜D-11の確定状況に変更なし。
 
 LS-05補足：DBへバインドできない数値で500にならないよう、expected_versionは1〜9223372036854775806（増分の余地を確保）、offsetは0〜9223372036854775807とする。実行環境の整数範囲に基づく技術上の入力制限で、範囲外は422。
+
+## LS-06：収支APIと予定紐付け（2026-11-13）
+
+Issue #6のみ実装。5つのtransactions APIを追加し、既存スキーマ・依存版・起動境界は維持する。LS-07の予算/月次サマリー、カテゴリCRUD、認証・公開は追加しない。金額計上のoccurred_on・整数円のルールに変更なし。
+
+- 金額はstrictな1〜999,999,999の整数円とし、浮動小数点へ変換せず保存・SUMする。取引日は共通の厳密なYYYY-MM-DD検証を使い、注入可能なUTC時計→Asia/Tokyoの日付で未来日を拒否する。監査時刻は従来のUTC型を継続する。
+- 一覧の全件合計名は既存の月次仕様と整合する `income_yen` / `expense_yen` を暫定採用。所有者と全絞り込みを適用したサブクエリからCOUNT・整数SUMを取得し、同じ読取トランザクションでページを取得する。通常month必須、event_id指定時のみ全期間可。unlinked=trueは種別を問わず未紐付けが対象。
+- 関連カテゴリ/予定は所有者ヘルパーで検証し、他所有者/不存在を同じ404とする。カテゴリkindの不一致、incomeの紐付け、未来日は422。PATCHは最終状態を検証し、incomeへ変更する際の紐付けはクライアントが明示的にnullへ解除する。指定のないevent_idを自動解除しない。
+- LS-05の条件付きUPDATE/404・409分類を小さな `services/mutations.py` へ抽出し、予定・収支で共用する。日付・version・DELETE query等も既存制約を維持したまま共通化。取引のPATCHは先行する条件付きUPDATEから同一トランザクションで関連検証・更新を行い、不正時はversion増分もrollbackする。DELETEはid/user_id/expected_version条件のDELETE RETURNING。
+- 登録では最初のSQLを関連存在・所有者・カテゴリkind条件付きINSERT SELECT RETURNINGとする。事前SELECTからのSQLiteロック昇格や、FK違反を先に発生させて誤った409を返すことを避ける。挿入0件のとき所有者ヘルパーで404/422を分類する。[SQLAlchemy公式のINSERT SELECT](https://docs.sqlalchemy.org/en/21/core/dml.html#sqlalchemy.sql.expression.Insert.from_select) を使用し、業務列以外のid/監査/versionはサーバーで設定する。
+- 収支の新規登録/紐付け変更と予定削除の独立2接続競合も検証し、成功時は予定削除側が解除し、予定が先に消えた場合は404・書込みrollbackとなる。二重計上を避け、カード支払予定は生成しない。
+- 標準のページ順とnull規則、version/offsetの整数上限はLS-05を引き継ぐ。極端な数値・未知項目・管理列入力は422。D-01〜D-11の確定状況や認証・公開先は変更しない。

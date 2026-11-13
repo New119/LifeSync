@@ -2,7 +2,7 @@
 
 **LifeSync** は、カレンダーと家計管理を1つにまとめるWebアプリの個人開発プロジェクトです。最初は自分専用のローカルMVPを作り、将来は認証を導入して複数ユーザー向けに一般公開することを目指します。
 
-> **現在の状態：LS-05 予定APIを整備（v0.1）**。予定CRUD・期間検索が利用できます。カレンダー画面・収支API・予算APIは後続Issueで実装します。
+> **現在の状態：LS-06 収支API・予定連携を整備（v0.1）**。予定と収支のCRUD・検索・紐付けが利用できます。業務画面・予算・月次サマリーは後続Issueで実装します。
 
 ## めざす体験
 
@@ -142,7 +142,35 @@ PATCH例は `{"expected_version":1,"title":"変更"}`。未指定項目は保持
 
 更新・削除にはexpected_versionが必須です。SQLiteの整数範囲に合わせ、expected_versionは1〜9223372036854775806、offsetは0〜9223372036854775807です。古いversionは409、他所有者・不存在は404です。削除も `Content-Type: application/json` を必ず付けてください（空body可）。予定削除では取引自体は残し、紐付けだけを同一トランザクションで解除して取引のversionとupdated_atを更新します。途中失敗では全操作をrollbackします。
 
-予定詳細の `linked_expense_total_yen` / `linked_expense_count` は全期間の支出が対象です。現時点ではテストDBへ直接投入した取引で検証しており、収支CRUDとの結合はLS-06で行います。フロントの型は `src/types/events.ts`、API契約は実行中のOpenAPIを参照してください。
+予定詳細の `linked_expense_total_yen` / `linked_expense_count` は全期間の支出が対象です。LS-06で収支APIを通した登録・編集・削除・予定削除との結合も検証しています。フロントの型は `src/types/events.ts`、API契約は実行中のOpenAPIを参照してください。
+
+### 収支API（LS-06）
+
+| Method | パス | 正常応答 |
+| --- | --- | --- |
+| GET | `/api/v1/transactions?month=2026-11` | 200、一覧・全件件数・検索結果合計 |
+| POST | `/api/v1/transactions` | 201、登録した取引 |
+| GET | `/api/v1/transactions/{id}` | 200、取引詳細 |
+| PATCH | `/api/v1/transactions/{id}` | 200、更新した取引 |
+| DELETE | `/api/v1/transactions/{id}?expected_version=1` | 204、本文なし |
+
+POST例（category_idは初期化済みの自分の支出カテゴリUUIDに置き換えます）：
+
+```json
+{"kind":"expense","amount_yen":1200,"occurred_on":"2026-11-12","category_id":"カテゴリのUUID","payment_method":"credit_card","event_id":null,"note":"昼食"}
+```
+
+金額は1〜999,999,999の整数円のみ。0・負数・小数（1.0も含む）・真偽値・数値文字列・nullを拒否します。取引日はYYYY-MM-DDの実績日で、JSTの今日までを許可し、UTC日時へ変換しません。カード利用でも購入日を使い、引き落としの取引を追加生成しません。支払方法はcash/bank/credit_card/other、メモは最大500文字です。
+
+カテゴリは自分のものかつkindが一致する必要があります。カテゴリ・予定の他所有者/不存在は404、カテゴリ種別不一致やincomeの予定紐付けは422です。認可・設定を変えるクライアント入力はありません。
+
+検索はmonth（YYYY-MM）・kind・category_id・event_id・unlinked・limit・offsetに対応します。通常monthは必須ですが、event_idを指定する場合だけ省略でき全期間を取得できます。unlinked=trueはevent_id=nullの収入・支出を返し、event_idとの併用は422です。limit既定50・最大100、offset既定0。並び順はoccurred_on降順、created_at降順、id降順です。
+
+一覧はitems/total/limit/offsetに加え `income_yen` / `expense_yen` を返します。件数と合計はページ外も含む検索条件に一致する全取引が対象で、他所有者は含みません。月次サマリーAPIや口座残高を表すものではありません。
+
+PATCH例は `{"expected_version":1,"amount_yen":800}`。未指定項目は保持し、event_idだけnullで解除できます。予定の新規紐付け・付け替え、kind/category変更後の最終状態も同じトランザクションで検証します。expense→incomeへ変更する場合は収入カテゴリを指定し、紐付きならevent_id:nullも同時に送ります。自動解除で不正入力を補正しません。
+
+更新・削除は予定APIと同じversion条件を使い、古いversionは409、失敗時は監査日時・versionを含めrollbackします。DELETEはJSONヘッダー必須・空body可。取引削除では予定を消しません。予定削除では取引が保持され紐付けだけ外れ、取引versionが増加するため、開いていた取引の編集には最新値の再取得が必要です。API型は `src/types/transactions.ts` を参照してください。
 
 ### 検査・テスト
 

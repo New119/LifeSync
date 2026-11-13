@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from app.api.dependencies import CurrentUser
 from app.api.events import router as events_router
+from app.api.transactions import router as transactions_router
 from app.core.errors import ERRORS, ErrorResponse, install_error_handlers
 from app.core.security import LocalBoundary
 from app.schemas.me import MeQuery, MeResponse
@@ -39,6 +40,7 @@ def create_app() -> FastAPI:
     app.add_middleware(LocalBoundary)
     install_error_handlers(app)
     app.include_router(events_router)
+    app.include_router(transactions_router)
 
     @app.get("/api/v1/health", response_model=HealthResponse, tags=["health"])
     def health() -> HealthResponse:

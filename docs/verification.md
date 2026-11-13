@@ -97,3 +97,34 @@ user_id・created_at・updated_at・version・未知項目の拒否、文字列/
 発見と対処：既存のHostミドルウェアはプレーンテキスト拒否になるため共通ASGI境界に置換。未知クエリを無視しないme用モデルを導入。接続元欠落時も安全に403とするよう修正。既存healthテストは合成接続元testclientから127.0.0.1指定へ変更した。
 
 既存のStarlette/HTTPX非推奨警告1件は継続。ローカルのpytest/E2Eは前回同様サンドボックス制約外で実行し、Chromium共有ライブラリは/tmpの検証用パスを使用した。開発DB・実データへアクセスせず、スキーマ・ロック更新なし。Windows実機・認証・実機スマホ・公開環境・業務CRUDは今回未検証/対象外。CI結果はPRのChecksを参照する。
+
+## LS-05 検証記録（2026-11-13、Asia/Tokyo）
+
+Issue #5。開始時main `8f8d328` とGitHubの最新mainの一致・LS-04完了・クリーンな作業ツリーを確認。専用ブランチ `feat/LS-05-events-api` で実施。既存のスキーマ・依存ロック・起動先は変更していない。
+
+| 実行した検査 | 結果 |
+| --- | --- |
+| `uv run ruff check .` / `ruff format --check .` | 成功、23ファイル整形済み |
+| `uv run mypy` | 17ソース成功 |
+| `uv run pytest -q` | 156件成功（新規65件＋既存91件） |
+| 最終DELETEヘッダー/OpenAPI検証追加後の `pytest tests/test_events.py -q` | 65件成功 |
+| `TZ=America/Los_Angeles uv run pytest tests/test_events.py -q` | 65件成功 |
+| フロント lint / typecheck / Vitest / build | 成功、既存5件成功 |
+| Playwright Chromium起動テスト | 1件成功。ReactとVite proxy経由の実health通信を確認 |
+| `git diff --check` | 成功 |
+
+全API検証はtmp_pathにAlembic適用した独立SQLiteを使用し、2ユーザーを初期化した。時刻付き/終日作成、trim・文字数上限・Boolean/日時/日付の厳密検証、未知項目/管理列拒否、自己取得と他所有者/不存在の同じ404を検査した。
+
+JST 11/1 00:00→UTC 10/31 15:00のJSON/生DB往復、前日から継続する予定、検索開始ちょうど終了・検索終了ちょうど開始の除外、終日の排他的終了・複数日、最大93日と超過拒否、ページ50件＋3件と全体total=53、ページ外offset、UTC表現限界を検証した。米国時間でも同じ結果である。
+
+PATCHは指定項目のみ更新、未指定保持、version+1、監査日時・作成日時、古いversionの409、期間不整合時のデータ/version/updated_at不変、双方向の種別変更と期間4列必須を確認した。2つの独立アプリ/Engine/Sessionで認可後にBarrier同期し同時PATCHを実行、200が1件・409が1件、保存タイトルは勝者の値・version=2のままであることを確認した。
+
+詳細集計は10月/12月の固定支出1200円＋800円を11月の予定へ紐付け、全期間2000円/2件となることを確認。削除前の古いversionは409かつ紐付け保持、正常削除は204/空本文。全取引3件のID/金額/取引日を保持し、対象2件だけ紐付け解除・version+1・updated_at増加、他所有者1件は変更なしを確認した。
+
+削除直前にABORTするSQLiteトリガーをテストDBへ作成して途中失敗を注入。解除後の削除が失敗しても予定version/updated_at、取引event_id/version、支出合計がすべて戻ることを確認した。収支APIは未実装のため、LS-06完成後のAPI横断テストは未実施である。
+
+OpenAPIの5操作・UUIDパス・必須from/to・limit上限・出力項目・PATCHの非nullable項目・DELETEの必須Content-Typeと204本文なしを検査。フロントAPI型を追加し、業務画面は追加していない。Host/Origin/JSON/所有者・共通エラーの既存検査も全件成功。
+
+実装上の対処：SQLiteの認可読取スナップショットを業務書込みへ持ち越さず、Userをdetachして読取を終了し、最初の条件付きUPDATEから書込トランザクションを開始する構成にした。並行処理検査でロック昇格による503にならず200/409になることを実証した。PATCHの「省略可だがnull不可」もOpenAPIと実処理で一致させた。
+
+既存HTTPX非推奨警告1件は継続。ローカルpytest/E2Eは前回同様サンドボックス制約外、ブラウザライブラリは/tmpの検証用パスを使用。DB・秘密情報・実データ・生成物は追跡しない。CIでは既存検査に米国時間の予定APIテストを追加。実PostgreSQL・Windows実機・カレンダーUI・性能・収支CRUDとの結合は今回未実施。CI結果はPRのChecksを参照する。

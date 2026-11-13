@@ -1,0 +1,48 @@
+# LS-02 検証記録
+
+実施日：2026-11-13（Asia/Tokyo）。対象：[Issue #2](https://github.com/New119/LifeSync/issues/2)。
+
+## 環境
+
+- Ubuntu 24.04.3 LTS（WSL）、Python 3.12.3、uv 0.13.8。
+- Node.js 22.23.5、npm 10.9.9、Chromium 158.0.8127.18（Playwright 1.65.0）。
+- 初期環境にLinux版Node/uvがなかったため、公式バイナリを `/tmp` に導入して検証。Windows版npmは使用しなかった。
+
+## 実行結果
+
+| 検査 | コマンド（各ディレクトリから） | 結果 |
+| --- | --- | --- |
+| Pythonロック再現 | `uv sync --locked --offline` | 成功。ロックを変更せず導入 |
+| Python lint | `uv run ruff check .` | 成功 |
+| Python整形 | `uv run ruff format --check .` | 成功、4ファイル |
+| Python型検査 | `uv run mypy` | 成功、3ソース |
+| API | `uv run pytest -q` | 5件成功 |
+| npmロック再現 | `npm ci --offline` | 成功 |
+| JS/TS lint | `npm run lint` | 成功、警告0件 |
+| TypeScript strict | `npm run typecheck` | 成功 |
+| UI/API/カレンダー | `TZ=UTC npm test` | 3ファイル・5件成功 |
+| OS時間非依存 | `TZ=America/Los_Angeles npm test` | 同じ5件成功 |
+| Viteビルド | `npm run build` | 成功 |
+| 依存整合 | `npm ls --all` | 成功、peer dependencyエラーなし |
+| npm監査 | `npm audit` | 開発依存を含め検出0件（確認時点） |
+| 実サーバー起動・ブラウザ | `npm run test:e2e` | Chromiumで1件成功 |
+| 差分検査 | `git diff --check` | 成功 |
+
+APIの5件はhealthの200/JSON、OpenAPIの契約、許可外Host拒否、許可外Origin拒否、Vite Origin許可。UIの5件は接続成功・通信失敗の表示、非成功HTTP応答・不正JSONの拒否、日本時間の月境界と終日予定の排他的終了日を検査する。
+
+Playwrightは実際のAPIを `127.0.0.1:8000`、Viteを `127.0.0.1:5173` に起動。Reactの見出しと「API接続：正常」の表示、proxy経由の200/JSON応答、ブラウザ実行時エラー0件を検証し、終了時に両サーバーを停止した。
+
+## 検証環境での制約・警告
+
+- サンドボックス内ではTestClientが停止したため、許可された制約外のコマンドでpytestを実行し、5件の成功を確認した。
+- Chromiumの初回起動は共有ライブラリ不足で失敗。OSパッケージ導入にはsudoのパスワードが必要だったため、Ubuntu公式の `libnspr4` / `libnss3` / `libasound2t64` を `/tmp` へ展開し、`LD_LIBRARY_PATH` から参照して再実行した。システム設定・リポジトリの起動設定は変更していない。CIは `playwright install --with-deps chromium` で準備する。
+- pytestにはStarletteのHTTPX互換に関する非推奨警告が1件ある。テストは成功しているが、将来のStarlette更新時にTestClientのHTTPX2対応を見直す。
+- npmにはjsdomの推移依存 `whatwg-encoding` の非推奨通知がある。監査では検出0件。
+
+## 対象外・未検証
+
+DB・マイグレーション、業務機能、業務E2E、指定4幅の全画面検証、性能、バックアップ・復元、Safari/WebKit、スマホ実機は対応する後続Issueの範囲で未実施。Windows PowerShell上の手順も未実行。これらをMVP完成・実機利用可能と報告しない。
+
+GitHub Actionsの実行結果はPRのChecksを参照。ローカル検証だけをCI成功とは扱わない。
+
+初回CIでは、Python用の既存 `.gitignore` の `lib/` が `frontend/src/lib/api.ts` を除外しており、TypeScriptが失敗した。フロントのソースディレクトリを除外対象から外してAPIクライアントを追跡し、追跡ファイルだけの再現検査を追加して修正した。

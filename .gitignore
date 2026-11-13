@@ -253,3 +253,10 @@ playwright-report/
 
 # VS Code local workspace settings
 .vscode/
+
+# Test tool artifacts
+.vitest/
+*.tsbuildinfo
+
+# Keep frontend source helpers despite the Python template's lib/ rule.
+!frontend/src/lib/

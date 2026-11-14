@@ -1,3 +1,4 @@
+import { useDataRevision } from '../transactions/transactionState'
 import {
   lazy,
   Suspense,
@@ -50,6 +51,7 @@ interface ListState {
 }
 
 export function CalendarPage() {
+  const dataRevision = useDataRevision()
   const { date, view, update } = useUrlState()
   const mobile = useSyncExternalStore(
     subscribe,
@@ -66,7 +68,9 @@ export function CalendarPage() {
     items: [],
   })
   const [session, setSession] = useState<EventSession | null>(null)
-  const key = range ? `${range.from}/${range.to}/${revision}` : ''
+  const key = range
+    ? `${range.from}/${range.to}/${revision}/${dataRevision}`
+    : ''
   const current =
     state.key === key ? state : { key, status: 'loading' as const, items: [] }
   const events = useMemo(

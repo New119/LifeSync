@@ -1,3 +1,5 @@
+import { EventExpenses } from '../transactions/EventExpenses'
+import { useDataRevision } from '../transactions/transactionState'
 import { useEffect, useId, useState, useRef, type RefObject } from 'react'
 import { Dialog } from '../../components/ui/Dialog'
 import { Button } from '../../components/ui/Form'
@@ -22,6 +24,7 @@ export function EventDialog({
   onChanged: () => void
   returnFocusRef: RefObject<HTMLElement | null>
 }) {
+  const dataRevision = useDataRevision()
   const [mode, setMode] = useState<'detail' | 'edit' | 'delete'>(
     session.id ? 'detail' : 'edit',
   )
@@ -58,7 +61,7 @@ export function EventDialog({
       },
     )
     return () => controller.abort()
-  }, [session.id, revision])
+  }, [session.id, revision, dataRevision])
   function reload() {
     setLoading(true)
     setError(null)
@@ -201,6 +204,7 @@ export function EventDialog({
                     <span>{record.linked_expense_count}件</span>
                   </p>
                 </section>
+                <EventExpenses event={record} onRefresh={reload} />
               </>
             )}
           </>

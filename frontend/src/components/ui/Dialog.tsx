@@ -8,6 +8,9 @@ import {
 } from 'react'
 import { Button } from './Form'
 
+const openDialogs = new Set<HTMLDialogElement>()
+let originalOverflow = ''
+
 interface DialogProps {
   open: boolean
   onClose: () => void
@@ -49,16 +52,28 @@ function DialogSession({
         ? document.activeElement
         : null
     const fallbackFocus = returnFocusRef?.current
-    const previousOverflow = document.body.style.overflow
+    if (!openDialogs.size) originalOverflow = document.body.style.overflow
+    openDialogs.add(dialog)
     document.body.style.overflow = 'hidden'
     dialog.showModal() // Native top layer makes everything outside the modal inert.
     closeRef.current?.focus()
     return () => {
       dialog.close()
-      document.body.style.overflow = previousOverflow
+      openDialogs.delete(dialog)
+      if (!openDialogs.size) document.body.style.overflow = originalOverflow
       const restore = () => {
-        if (document.querySelector('dialog[open]')) return
-        if (trigger?.isConnected) trigger.focus()
+        const top = [...openDialogs].at(-1)
+        if (top) {
+          if (trigger?.isConnected && top.contains(trigger)) trigger.focus()
+          else if (fallbackFocus?.isConnected && top.contains(fallbackFocus))
+            fallbackFocus.focus()
+          else if (!top.contains(document.activeElement))
+            top
+              .querySelector<HTMLElement>(
+                'button:not(:disabled), input:not(:disabled)',
+              )
+              ?.focus()
+        } else if (trigger?.isConnected) trigger.focus()
         else if (fallbackFocus?.isConnected) fallbackFocus.focus()
       }
       restore()
@@ -119,13 +134,20 @@ function DialogSession({
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-description`}
       onCancel={(event) => {
+        if ([...openDialogs].at(-1) !== ref.current) return
         event.preventDefault()
+        event.stopPropagation()
         if (closeDisabled) return
         if (confirming) resume()
         else requestClose()
       }}
       onKeyDown={(event) => {
-        if (event.key !== 'Tab') return
+        if (
+          event.defaultPrevented ||
+          [...openDialogs].at(-1) !== ref.current ||
+          event.key !== 'Tab'
+        )
+          return
         const targets = Array.from(
           ref.current!.querySelectorAll<HTMLElement>(
             'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]',

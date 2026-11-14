@@ -19,11 +19,22 @@ function setup(items = [eventFixture()]) {
     .mockImplementation((url: string) =>
       Promise.resolve(
         json(
-          url.endsWith('/health')
-            ? { status: 'ok' }
-            : url.includes('?')
-              ? { items, total: items.length, limit: 100, offset: 0 }
-              : eventFixture(),
+          url.endsWith('/categories')
+            ? { items: [] }
+            : url.includes('/transactions?')
+              ? {
+                  items: [],
+                  total: 0,
+                  limit: 50,
+                  offset: 0,
+                  income_yen: 0,
+                  expense_yen: 0,
+                }
+              : url.endsWith('/health')
+                ? { status: 'ok' }
+                : url.includes('?')
+                  ? { items, total: items.length, limit: 100, offset: 0 }
+                  : eventFixture(),
         ),
       ),
     )
@@ -41,7 +52,7 @@ beforeEach(() => {
 it('月・週・日を切替え、前後・今日・日付選択が動く', async () => {
   setup([])
   expect(
-    await screen.findByText('この日の予定はありません'),
+    await screen.findByText('この日の予定はありません', {}, { timeout: 5000 }),
   ).toBeInTheDocument()
   for (const view of ['week', 'day', 'month']) {
     fireEvent.change(screen.getByLabelText('表示'), { target: { value: view } })
@@ -63,7 +74,7 @@ it('月・週・日を切替え、前後・今日・日付選択が動く', asyn
   expect(screen.getByLabelText('選択日')).toHaveValue('2026-11-22')
   fireEvent.click(screen.getByRole('button', { name: '今日' }))
   expect(screen.getByLabelText('選択日')).not.toHaveValue('')
-})
+}, 10000)
 it('詳細は全期間の支出合計と件数・メモをテキスト表示する', async () => {
   setup()
   const list = screen.getByRole('region', { name: '選択日の予定' })

@@ -10,7 +10,9 @@ test('Reactが起動しVite proxy経由でFastAPIに接続できる', async ({
   await expect(
     page.getByRole('heading', { level: 1, name: 'ホーム' }),
   ).toBeVisible()
-  await expect(page.getByRole('status')).toHaveText('API接続：正常')
+  await expect(
+    page.getByRole('status').filter({ hasText: 'API接続' }),
+  ).toHaveText('API接続：正常')
   const response = await request.get('/api/v1/health')
   expect(response.status()).toBe(200)
   expect(await response.json()).toEqual({ status: 'ok' })

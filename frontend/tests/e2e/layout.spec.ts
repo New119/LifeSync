@@ -59,6 +59,10 @@ for (const width of [320, 360, 375, 390, 768, 1024, 1440]) {
         224,
       )
     if (width < 768) {
+      // The budget API response changes page height; scroll after it renders.
+      await expect(
+        page.getByRole('button', { name: /^予算を(設定|編集)$/ }),
+      ).toBeVisible()
       await page.evaluate(() =>
         window.scrollTo(0, document.documentElement.scrollHeight),
       )

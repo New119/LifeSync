@@ -1,7 +1,6 @@
 import {
   useId,
   type ComponentProps,
-  type InputHTMLAttributes,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react'
@@ -30,7 +29,7 @@ export function InputField({
   hint,
   id: providedId,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & FieldProps) {
+}: ComponentProps<'input'> & FieldProps) {
   const generatedId = useId()
   const id = providedId ?? generatedId
   const descriptions =

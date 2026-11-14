@@ -200,3 +200,38 @@ Issue #7。開始時の作業ツリーはクリーン。GitHubの最新main `57d
 発見と対処：日付上限9999-12で翌月初を生成しない共通処理を既存取引検索と共有した。2026/11も422にするため予算パスを共通Monthで検証する構成にした。整形チェックで検出された長行・import・assertの整形は修正した。
 
 既存Starlette/HTTPX非推奨警告1件に加え、独立アプリを並列初回起動する一部実行でPydanticのaliasメタデータ警告1件が出た（API結果/競合検査は成功）。依存更新は範囲外のため行わない。ローカルpytest/E2Eは従来どおりサンドボックス制約外、Chromium共有ライブラリは/tmpを使用。実PostgreSQL・Windows実機・業務画面・性能/復旧は今回未実施。CI結果はPRのChecksを参照する。
+
+## LS-08 検証記録（2026-11-14、Asia/Tokyo）
+
+Issue #8（依存LS-02は完了済み）。開始時の `feat/LS-07-budgets-monthly-summary` は未コミット変更なし。Git HTTPSの認証が使えなかったためGitHub連携で最新main `ae68987`（LS-07マージ済み）を取得し、既存treeとの一致・署名付きコミットのSHA一致を検証してmainを同期。指定の `feat/LS-08-frontend-layout` で実装した。
+
+| 実際に実行した検査 | 結果 |
+| --- | --- |
+| `npm run lint` / `npm run typecheck` | 成功、警告なし |
+| `npm test` | 50件成功（既存のAPI・FullCalendar最小描画検査を含む） |
+| `TZ=America/Los_Angeles npm test` | 同じ50件成功 |
+| `npm run build` | 成功 |
+| `npm run test:e2e`（Chromium 158.0.8127.18） | 13件成功 |
+| `npx playwright test --browser=webkit`（WebKit 27.2） | 13件成功（後述のWSL用一時環境を使用） |
+| 履歴復元E2Eの5回繰り返し | 5件成功 |
+| `uv run ruff check .` / `uv run ruff format --check .` | 成功、37ファイル整形済み |
+| `uv run mypy` | 29ソース成功 |
+| `uv run pytest` | 283件成功、既存Starlette/HTTPX非推奨警告1件 |
+| `npm ls react-router react react-dom --depth=1` / `npm audit --omit=optional` | 依存整合、脆弱性検出0件 |
+| `git diff --check` / Git対象ファイル点検 | 成功、秘密情報・DB・実データ・生成物の追加なし |
+
+Vitest/RTLで4ルート・404・ナビの相互遷移とaria-current、遷移後の見出しフォーカス、末尾スラッシュの文書タイトル、タブレット開閉、health成功/失敗・遷移時の再取得なしを検証。日付/月/view/typeの読取り・変更・履歴復元、未知キー保持、全種別への解除、不正入力、うるう日・年上限下限、JST午前0時を確認した。
+
+DialogはReact StrictModeで開閉、ARIA、初期フォーカス、Tab/Shift+Tab循環、Escape、閉じた後の操作要素への復帰、bodyスクロール固定/復元、未変更時の即時終了、未保存時の確認/取消/破棄、入力とフォーカスの保持、ラベル/説明/入力エラーの関連を検証した。jsdomにないshowModal/closeはテストだけのshimで補い、実ブラウザでは本来のtop layer・背景inertを使用した。
+
+Chromium/WebKitそれぞれ幅320/360/375/390/768/1024/1440pxで、4画面と404に不要な横スクロールがなく、44px以上のナビを操作できることを確認。PCサイドバー224px、スマホ全画面Dialog、最下部までスクロールしたフッターが固定ナビに隠れないこと、SPA遷移で同一documentを維持することを検査した。375/768/1440pxでキーボードだけの本文スキップ→画面移動→Dialog、Tab循環・Escape・フォーカス復帰・背景フォーカス禁止を確認。URLの再読込と実際のブラウザ戻る/進むも検証した。
+
+各幅のhome.png/dialog.pngをPlaywrightのGit対象外test-resultsへ保存。PC1440px・スマホ375pxのホームとスマホDialogを目視し、余白・改行・主要色・ナビ表示・全画面表示を確認した。モバイルのfullPage画像では撮影時のviewport下端に固定ナビが写るため、下部の到達可否は画像だけでなくスクロール後の座標でも検査した。
+
+発見と対処：最終E2Eで、月のURL更新直後に種別を変えるとRouterの遷移描画前の古いクエリが上書きする競合を再現。全操作をUrlStateProviderに集め、共有の直近クエリへ変更をマージする構成へ修正した。同じイベント内の連続更新をRTLの回帰検査に追加し、履歴復元E2Eも5回繰り返した。初期のテストではjsdom未実装APIとRTLの不要なexactオプションも検出・修正した。末尾スラッシュと文書タイトルの不一致も修正済み。
+
+実行環境：WSL Ubuntu、Node 22.23.5/npm 10.9.9、uv 0.13.8/Python 3.12.3。Linux版Node/uvがPATHになかったため公式配布を/tmpへ導入。pytestの制限付き実行は停止したため終了し、通常のローカル実行環境で完走させた。E2Eも通常のローカル実行環境で実行し、両サーバーは127.0.0.1のみ。health以外の業務APIや開発DBを使っていない。
+
+WSLに不足するブラウザ共有ライブラリ・日本語フォントは/tmpへ展開し、LD_LIBRARY_PATH/FONTCONFIG_FILEで参照。WebKitは/tmpのコピーの起動ラッパーでそのパスを引き継ぎ、標準のホスト検査で未使用の動画用依存などが検出されるためPLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1を指定した。ブラウザ本体は変更せず、実際のUI・ナビ・モーダルの検査は省略していない。リポジトリに環境固有設定を持ち込まず、通常環境はREADMEのinstall --with-depsで準備する。
+
+未実施：実機iPhone/Android・実Safari・実際の仮想キーボード/ノッチでの確認、スクリーンリーダー実機検証、業務CRUD・集計のUI。これらを今回の検証済みとは扱わない。業務UIは後続Issueの範囲。認証・外部公開は実装しない。重大な既知のUI不具合はなし。PRはマージせずChatGPTレビュー待ちとする。CI結果はPRのChecksを参照する。

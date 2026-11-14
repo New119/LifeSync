@@ -47,3 +47,9 @@
 - npm配布メタデータのenginesはNode >=20、peerDependenciesはReact/React DOM >=18。既存Node 22.23.5 / React 19.3.1 / Vite 8.3.8のまま、`npm ls react-router react react-dom --depth=1`、lint・型検査・build・実ブラウザで整合性を確認した。`npm audit --omit=optional` は検出0件。
 - フォームとDialogには追加依存なし。[HTML標準dialog](https://html.spec.whatwg.org/multipage/interactive-elements.html#the-dialog-element)のshowModalとReactを使う。jsdomの未実装部分はテストだけのshimとし、Chromium/WebKitで実際のモーダル・フォーカス・背景inertを検証する。
 - 整形にPrettier 3.10.1を一時実行したが、プロジェクト依存・スクリプト・ロックには追加していない。
+
+## LS-09の利用確認（2026-11-14）
+
+追加・更新した依存はない。既存FullCalendar 6.1.22（core/react/daygrid/timegrid/interaction/luxon3）、Luxon 3.7.2、React 19.3.1、React Router 7.18.5を維持する。v7とPremiumは使わない。
+
+[公式v6 Luxon資料](https://legacy.fullcalendar.io/v6/luxon)と[datesSet](https://legacy.fullcalendar.io/v6/datesSet)に従い、名前付きAsia/Tokyo、表示範囲の排他的終了、日本語/月曜始まりを設定した。v6 React接続はportal更新時にflushSyncを使用するため、gotoDate/changeViewはReactのcommit外のフレームへ予約して警告を避ける。FullCalendarの描画部分をReact.lazy/Suspenseへ分け、読込失敗は境界コンポーネントで安全な再読み込み案内へ変換する。

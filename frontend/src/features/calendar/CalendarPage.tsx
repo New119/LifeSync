@@ -1,0 +1,354 @@
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
+import type FullCalendar from '@fullcalendar/react'
+import type { DatesSetArg } from '@fullcalendar/core'
+import { PageHeader } from '../../components/layout/PageHeader'
+import { Button, InputField, SelectField } from '../../components/ui/Form'
+import {
+  isDate,
+  todayInTokyo,
+  useUrlState,
+  type CalendarView,
+} from '../../lib/url-state'
+import type { EventResponse } from '../../types/events'
+import { apiMessage, listEvents } from './calendarApi'
+import { dateOf, day, eventOverlapsDate, eventPeriod } from './calendarDate'
+import { toCalendarEvent } from './eventAdapter'
+import { EventDialog, type EventSession } from './EventDialog'
+import { CalendarRenderBoundary } from './CalendarRenderBoundary'
+import './calendar.css'
+
+const CalendarView = lazy(() => import('./CalendarView'))
+const viewNames = {
+  month: 'dayGridMonth',
+  week: 'timeGridWeek',
+  day: 'timeGridDay',
+}
+const mobileQuery = '(max-width: 767px)'
+function subscribe(callback: () => void) {
+  const media = window.matchMedia(mobileQuery)
+  media.addEventListener('change', callback)
+  return () => media.removeEventListener('change', callback)
+}
+interface Range {
+  from: string
+  to: string
+  title: string
+}
+interface ListState {
+  key: string
+  status: 'loading' | 'success' | 'error'
+  items: EventResponse[]
+  error?: unknown
+}
+
+export function CalendarPage() {
+  const { date, view, update } = useUrlState()
+  const mobile = useSyncExternalStore(
+    subscribe,
+    () => window.matchMedia(mobileQuery).matches,
+  )
+  const effectiveView = mobile ? 'month' : view
+  const calendar = useRef<FullCalendar>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+  const [range, setRange] = useState<Range | null>(null)
+  const [revision, setRevision] = useState(0)
+  const [state, setState] = useState<ListState>({
+    key: '',
+    status: 'loading',
+    items: [],
+  })
+  const [session, setSession] = useState<EventSession | null>(null)
+  const key = range ? `${range.from}/${range.to}/${revision}` : ''
+  const current =
+    state.key === key ? state : { key, status: 'loading' as const, items: [] }
+  const events = useMemo(
+    () => current.items.map(toCalendarEvent),
+    [current.items],
+  )
+  const selected = current.items
+    .filter((event) => eventOverlapsDate(event, date))
+    .sort(
+      (a, b) =>
+        Number(b.all_day) - Number(a.all_day) ||
+        (a.start_date ?? a.start_at!).localeCompare(
+          b.start_date ?? b.start_at!,
+        ) ||
+        a.id.localeCompare(b.id),
+    )
+
+  useEffect(() => {
+    const api = calendar.current?.getApi()
+    if (!api) return
+    // v6's React connector can flush portals synchronously. Schedule navigation
+    // outside React's effect lifecycle rather than invoking it during a commit.
+    const frame = requestAnimationFrame(() => {
+      api.batchRendering(() => {
+        if (api.view.type !== viewNames[effectiveView])
+          api.changeView(viewNames[effectiveView], date)
+        else if (dateOf(api.getDate()) !== date) api.gotoDate(date)
+      })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [date, effectiveView])
+
+  useEffect(() => {
+    if (!range) return
+    const controller = new AbortController()
+    void listEvents(range.from, range.to, controller.signal).then(
+      (items) => {
+        if (!controller.signal.aborted)
+          setState({ key, status: 'success', items })
+      },
+      (error) => {
+        if (!controller.signal.aborted)
+          setState({ key, status: 'error', items: [], error })
+      },
+    )
+    return () => controller.abort()
+  }, [key, range])
+
+  function datesSet(info: DatesSetArg) {
+    const next = {
+      from: dateOf(info.start),
+      to: dateOf(info.end),
+      title: info.view.title,
+    }
+    setRange((previous) =>
+      previous?.from === next.from &&
+      previous.to === next.to &&
+      previous.title === next.title
+        ? previous
+        : next,
+    )
+  }
+  function choose(value: string, time?: string) {
+    if (!isDate(value)) return
+    update({ date: value })
+    if (!mobile) setSession({ date: value, time })
+  }
+  function move(amount: number) {
+    const next =
+      day(date)
+        .plus(
+          effectiveView === 'month'
+            ? { months: amount }
+            : effectiveView === 'week'
+              ? { weeks: amount }
+              : { days: amount },
+        )
+        .toISODate() ?? ''
+    if (isDate(next)) update({ date: next })
+  }
+  const refresh = () => setRevision((value) => value + 1)
+  return (
+    <div className="calendar-page">
+      <PageHeader
+        title="カレンダー"
+        description="予定と、日々の見通しを。"
+        actions={
+          !mobile && (
+            <Button
+              ref={addButton}
+              variant="primary"
+              onClick={() => setSession({ date })}
+            >
+              ＋ 予定を追加
+            </Button>
+          )
+        }
+        controls={
+          <div className="calendar-toolbar">
+            <div className="calendar-period">
+              <h2 aria-live="polite">
+                {range?.title ?? day(date).toFormat('yyyy年M月')}
+              </h2>
+              <span className="muted">日本時間</span>
+            </div>
+            <div className="calendar-navigation">
+              <Button aria-label="前へ" onClick={() => move(-1)}>
+                ‹
+              </Button>
+              <Button onClick={() => update({ date: todayInTokyo() })}>
+                今日
+              </Button>
+              <Button aria-label="次へ" onClick={() => move(1)}>
+                ›
+              </Button>
+            </div>
+            <InputField
+              label="選択日"
+              type="date"
+              min="0001-01-01"
+              max="9999-12-31"
+              value={date}
+              onChange={(e) => update({ date: e.target.value })}
+            />
+            {!mobile && (
+              <SelectField
+                label="表示"
+                value={view}
+                onChange={(e) =>
+                  update({ view: e.target.value as CalendarView })
+                }
+              >
+                <option value="month">月</option>
+                <option value="week">週</option>
+                <option value="day">日</option>
+              </SelectField>
+            )}
+          </div>
+        }
+      />
+      {range && current.status === 'loading' && (
+        <p className="calendar-feedback" role="status">
+          予定を読み込んでいます…
+        </p>
+      )}
+      {current.status === 'error' && (
+        <div className="calendar-error" role="alert">
+          <p>{apiMessage(current.error)}</p>
+          <Button onClick={refresh}>予定一覧を再取得</Button>
+        </div>
+      )}
+      {current.status === 'success' && !current.items.length && (
+        <p className="calendar-feedback">この表示範囲に予定はありません。</p>
+      )}
+      <CalendarRenderBoundary>
+        <section
+          className="calendar-panel"
+          aria-label="予定カレンダー"
+          aria-busy={current.status === 'loading'}
+        >
+          <Suspense fallback={<p role="status">カレンダーを準備しています…</p>}>
+            <CalendarView
+              ref={calendar}
+              initialView={viewNames[effectiveView]}
+              initialDate={date}
+              datesSet={datesSet}
+              events={events}
+              editable={false}
+              height={effectiveView === 'month' ? 'auto' : 640}
+              fixedWeekCount={false}
+              dayMaxEvents={mobile ? false : 3}
+              eventDisplay={mobile ? 'none' : 'auto'}
+              eventTimeFormat={{
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: false,
+              }}
+              slotLabelFormat={{
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: false,
+              }}
+              scrollTime="08:00:00"
+              dateClick={(info) =>
+                choose(
+                  info.dateStr.slice(0, 10),
+                  info.allDay
+                    ? undefined
+                    : day(info.dateStr).toFormat('HH:mm:ss'),
+                )
+              }
+              dayCellClassNames={(info) =>
+                dateOf(info.date) === date ? ['calendar-selected-day'] : []
+              }
+              dayCellContent={(info) => {
+                const value = dateOf(info.date),
+                  count = current.items.filter((event) =>
+                    eventOverlapsDate(event, value),
+                  ).length
+                return (
+                  <button
+                    type="button"
+                    className="calendar-day"
+                    aria-label={`${value}を選択${current.status === 'success' ? `、予定${count}件` : ''}`}
+                    aria-pressed={value === date}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      choose(value)
+                    }}
+                  >
+                    <span>{info.dayNumberText}</span>
+                    {mobile && count > 0 && (
+                      <span className="calendar-day-count">{count}件</span>
+                    )}
+                  </button>
+                )
+              }}
+              eventContent={(info) => (
+                <button
+                  className="calendar-event"
+                  type="button"
+                  title={info.event.title}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setSession({ id: info.event.id, date })
+                  }}
+                >
+                  <span>{info.event.allDay ? '終日' : info.timeText}</span>
+                  <span>{info.event.title}</span>
+                </button>
+              )}
+            />
+          </Suspense>
+        </section>
+      </CalendarRenderBoundary>
+      <section className="selected-day-events" aria-label="選択日の予定">
+        <div className="section-heading">
+          <h2>{day(date).toFormat('M月d日（ccc）', { locale: 'ja' })}の予定</h2>
+          <span className="muted">
+            {current.status === 'success' ? `${selected.length}件` : '未取得'}
+          </span>
+        </div>
+        {current.status === 'success' && !selected.length && (
+          <p className="calendar-empty">この日の予定はありません</p>
+        )}
+        {selected.map((event) => (
+          <button
+            key={event.id}
+            type="button"
+            className="selected-event"
+            onClick={() => setSession({ id: event.id, date })}
+          >
+            <span className="selected-event-kind">
+              {event.all_day ? '終日' : day(event.start_at!).toFormat('HH:mm')}
+            </span>
+            <span>
+              <strong>{event.title}</strong>
+              <span className="muted">{eventPeriod(event)}</span>
+            </span>
+            <span aria-hidden="true">›</span>
+          </button>
+        ))}
+        {mobile && (
+          <Button
+            ref={addButton}
+            variant="primary"
+            className="mobile-add-event"
+            onClick={() => setSession({ date })}
+          >
+            ＋ 予定を追加
+          </Button>
+        )}
+      </section>
+      {session && (
+        <EventDialog
+          key={session.id ?? 'new'}
+          session={session}
+          onClose={() => setSession(null)}
+          onChanged={refresh}
+          returnFocusRef={addButton}
+        />
+      )}
+    </div>
+  )
+}

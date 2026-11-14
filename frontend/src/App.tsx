@@ -1,8 +1,8 @@
+import { CalendarPage } from './features/calendar/CalendarPage'
 import { Route, Routes } from 'react-router'
 import { AppLayout } from './components/layout/AppLayout'
 import {
   BudgetPage,
-  CalendarPage,
   HomePage,
   NotFoundPage,
   TransactionsPage,

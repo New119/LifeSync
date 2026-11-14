@@ -8,7 +8,19 @@ import { UrlStateProvider } from '../src/components/layout/UrlStateProvider'
 beforeEach(() => {
   vi.stubGlobal(
     'fetch',
-    vi.fn().mockResolvedValue(new Response('{"status":"ok"}')),
+    vi
+      .fn()
+      .mockImplementation((url: string) =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify(
+              url.includes('/events')
+                ? { items: [], total: 0, limit: 100, offset: 0 }
+                : { status: 'ok' },
+            ),
+          ),
+        ),
+      ),
   )
 })
 
@@ -50,7 +62,9 @@ it('API接続結果を日本語で表示し、ページ移動で再取得しな�
         .filter((link) => link.hasAttribute('aria-current')),
     ).toHaveLength(1)
   }
-  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(
+    vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/v1/health'),
+  ).toHaveLength(1)
 })
 
 it('通信失敗を表示する', async () => {

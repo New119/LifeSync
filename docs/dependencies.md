@@ -40,3 +40,10 @@
 初回導入時のVitest 3等に対する監査結果を受け、Vite 8・Vitest 5へ更新した。ESLintとtypescript-eslint配下のminimatchについては [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) の修正版11.0.1を `overrides` で固定した。lintとテストで互換性を検証する。上流の依存更新で不要になればoverrideを削除する。
 
 最終の `npm audit` は開発依存を含め検出0件（確認時点）。将来の無脆弱性を保証するものではない。依存更新時は公式仕様・peer dependency・ライセンスを再確認し、両ロック、検査、起動テスト、この記録を更新する。
+
+## LS-08の追加依存（2026-11-14）
+
+- `react-router` **7.18.5**（MIT）を直接依存に追加し、package-lock.jsonへ固定。4画面・404・SPA遷移・アクティブ表示・履歴とクエリの同期を1つの既存ライブラリに任せるため。[React Router 7の宣言的モード](https://reactrouter.com/7.18.5/start/declarative/installation)を使用し、Viteのフレームワークプラグインは導入しない。
+- npm配布メタデータのenginesはNode >=20、peerDependenciesはReact/React DOM >=18。既存Node 22.23.5 / React 19.3.1 / Vite 8.3.8のまま、`npm ls react-router react react-dom --depth=1`、lint・型検査・build・実ブラウザで整合性を確認した。`npm audit --omit=optional` は検出0件。
+- フォームとDialogには追加依存なし。[HTML標準dialog](https://html.spec.whatwg.org/multipage/interactive-elements.html#the-dialog-element)のshowModalとReactを使う。jsdomの未実装部分はテストだけのshimとし、Chromium/WebKitで実際のモーダル・フォーカス・背景inertを検証する。
+- 整形にPrettier 3.10.1を一時実行したが、プロジェクト依存・スクリプト・ロックには追加していない。

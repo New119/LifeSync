@@ -7,6 +7,7 @@ from fastapi import FastAPI, Query
 from pydantic import BaseModel
 
 from app.api.budgets import router as budgets_router
+from app.api.categories import router as categories_router
 from app.api.dependencies import CurrentUser
 from app.api.events import router as events_router
 from app.api.summaries import router as summaries_router
@@ -41,6 +42,7 @@ def create_app() -> FastAPI:
     app.state.engine_lock = Lock()
     app.add_middleware(LocalBoundary)
     install_error_handlers(app)
+    app.include_router(categories_router)
     app.include_router(events_router)
     app.include_router(transactions_router)
     app.include_router(budgets_router)

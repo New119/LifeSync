@@ -1,0 +1,239 @@
+.transactions-page {
+  min-width: 0;
+}
+.transaction-add,
+.row-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.transactions-page .page-heading {
+  flex-wrap: wrap;
+}
+.transactions-page .page-controls {
+  gap: 18px;
+}
+.event-picker {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 10px;
+  max-width: 100%;
+  min-width: 0;
+}
+.event-picker .field {
+  min-width: 0;
+  max-width: 100%;
+}
+.event-picker select {
+  max-width: 280px;
+}
+.transaction-totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 28px;
+}
+.transaction-totals > div {
+  padding: 24px;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+.transaction-totals span {
+  color: #475569;
+  font-size: 14px;
+}
+.transaction-totals strong {
+  display: block;
+  font-size: clamp(18px, 3vw, 28px);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.transaction-totals > p {
+  grid-column: 1/-1;
+  font-size: 14px;
+  color: #64748b;
+}
+.transactions-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: white;
+  font-size: 14px;
+  margin-top: 16px;
+}
+.transactions-table th,
+.transactions-table td {
+  border-bottom: 1px solid #e2e8f0;
+  padding: 14px 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.transactions-table th {
+  font-weight: 550;
+  color: #475569;
+  background: #f1f5f9;
+}
+.transactions-table th:last-child {
+  width: 136px;
+}
+.transactions-table .amount {
+  text-align: right;
+}
+.transactions-table th:first-child {
+  width: 100px;
+}
+.transactions-table th:nth-child(2) {
+  width: 52px;
+}
+.transactions-table th:nth-child(4) {
+  width: 110px;
+}
+.amount {
+  font-variant-numeric: tabular-nums;
+}
+.kind-income {
+  color: #166534;
+  font-size: 14px;
+  font-weight: 600;
+}
+.kind-expense {
+  color: #b91c1c;
+  font-size: 14px;
+  font-weight: 600;
+}
+.transaction-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 24px 0;
+  font-size: 14px;
+}
+.transactions-cards {
+  display: none;
+}
+.transaction-form {
+  margin-top: 20px;
+}
+.transaction-form fieldset {
+  display: grid;
+  gap: 18px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.transaction-form .event-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+.transaction-form .event-picker select {
+  max-width: 100%;
+}
+.event-expenses {
+  margin-top: 24px;
+}
+.event-expenses > .field-hint {
+  margin: 16px 0;
+}
+.linked-expense-row {
+  border-bottom: 1px solid #e2e8f0;
+  padding: 18px 0;
+  overflow-wrap: anywhere;
+}
+.linked-expense-row .event-note {
+  margin: 8px 0;
+}
+.link-candidate {
+  min-height: 56px;
+  display: flex;
+  gap: 12px;
+  padding: 16px 0;
+  border-bottom: 1px solid #e2e8f0;
+  align-items: center;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.link-candidate input {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.link-candidate .event-note {
+  display: block;
+  margin: 4px 0 0;
+  font-size: 14px;
+}
+.link-confirmation {
+  background: #eff6ff;
+  padding: 16px;
+  border-radius: 8px;
+  margin-top: 18px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1023px) {
+  .transactions-table {
+    display: none;
+  }
+  .transactions-cards {
+    display: block;
+  }
+  .transaction-date {
+    margin: 24px 0 12px;
+    font-size: 16px;
+  }
+  .transaction-card {
+    border: 1px solid #e2e8f0;
+    background: white;
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 12px;
+  }
+  .transaction-card > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    align-items: center;
+  }
+  .transaction-card > div > .amount {
+    margin-left: auto;
+  }
+  .transaction-card p {
+    font-size: 14px;
+    color: #64748b;
+    margin: 12px 0;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 767px) {
+  .transactions-page .page-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .transactions-page .page-controls > .event-picker {
+    grid-column: 1/-1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+  }
+  .transactions-page .page-controls select {
+    max-width: 100%;
+  }
+  .transaction-totals {
+    gap: 10px;
+  }
+  .transaction-totals > div {
+    padding: 16px 12px;
+  }
+  .transaction-card {
+    padding: 16px;
+  }
+  .transaction-add .button {
+    flex: 1;
+    white-space: nowrap;
+  }
+}

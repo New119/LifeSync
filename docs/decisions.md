@@ -187,3 +187,15 @@ Issue #9のみ。依存LS-05/LS-08は完了済み。バックエンドのコー�
 - **確定（テストの分離）**：Playwright専用のserve_api.pyが一時SQLiteへAlembic適用・ダミーユーザー初期化を行い、そのプロセスだけSettings dependencyを差し替える。.env/開発DBを使用しない。予定・支出の固定データは既存API経由で登録し、所有者・JSON・Host/Origin等は本来のAPI処理を通す。バックエンドにテスト用ルートを追加しない。
 
 [FullCalendar v6 Luxon](https://legacy.fullcalendar.io/v6/luxon)、[v6 datesSet](https://legacy.fullcalendar.io/v6/datesSet)、[v6 day-cell hooks](https://legacy.fullcalendar.io/v6/day-cell-render-hooks)を確認した。D-01〜D-11の確定状況や金額の計上・認証・公開境界に変更なし。実機確認の未実施項目はverification.mdへ記録する。
+
+## LS-10 家計簿・予定紐付け（2026-11-14）
+
+- **確定（カテゴリ読取契約）**：未実装だった `GET /api/v1/categories` を追加。既存のCurrentUser・SessionDependency・owned_selectを利用し、所有者のカテゴリだけを返す。任意のkindはincome/expense、未知のuser_id等は422。応答は `items` 配列、各要素はid/name/kind/sort_order、sort_order・id昇順。固定初期カテゴリの読取りのためページングは設けず、書き込みAPIも作らない。既存モデルとシードを使い、マイグレーションなし。OpenAPI・TypeScript型・所有者分離テストで契約を検証する。
+- **暫定（家計簿UIと検索）**：1024px以上は表、1023px以下は日付ごとのカードと詳細Dialog。月・種別・カテゴリ・予定・未紐付けをURLへ保持し、offsetによる50件ページング。URLのtypeからAPIのkindへ変換し、allは省略。UUIDでないID・不正offsetは既定値へ戻し、event_idとunlinked=trueは併用しない。条件変更でoffsetを解除し、未知キーは保持するがAPIへ送らない。全件合計はAPIのincome_yen/expense_yenを使い、ページ内再計算しない。
+- **確定（既存計上規則の維持）**：金額は厳密に検証した1〜999,999,999の整数へ変換して送信。取引日はJSTの購入・利用日、初期値は予定日に関係なくJSTの今日。カテゴリはAPIから取得し種別変更で選び直す。支出から収入への変更ではevent_id=nullを明示。未変更の金額・取引日をPATCHに含めない。紐付け・解除・付け替えではexpected_version/event_idだけを送り、収支の重複作成・解除時のDELETE・月次計上の変更はしない。
+- **暫定（紐付け操作）**：予定詳細では新規支出の予定を固定し、既存支出は対象月のkind=expense/unlinked=trueから選択・内容確認・PATCHする。別予定への付け替えは家計簿の編集だけで行う。予定候補は月を指定して既存events APIを全ページ検索（最大31日、93日制限内）。現在の紐付け先が検索月外でも別途詳細を読み取って保持する。
+- **暫定（全期間と再取得）**：予定詳細の支出検索はmonthを指定せずevent_idで全期間を50件ずつ表示。詳細APIの全期間合計・件数を維持し、一覧メタデータとのずれには両方の再取得を用意。成功した変更は共有revisionを通知し、表示中の家計簿一覧・全件合計・カレンダー・予定詳細・支出一覧を再取得する。付け替え時は新旧両方の予定詳細を明示的に取得。未表示画面は次のマウントで取得する。AbortControllerと取得キーで古い検索応答を採用しない。LS-11の集計画面と月次API読取は追加しない。
+- **暫定（失敗時）**：JSONを実行時検証し、内部エラー本文を表示しない。POST201/PATCH200/DELETE204を確認し、自動再送なし。保存中は同期の送信ロックとUI無効化で重複を防止。409は入力を保持して最新値確認→明示的な破棄確認→再編集、削除・解除の409は再取得してから再確認。422は既知項目への安全なエラー。結果不明のPOSTは一覧確認を案内する。
+- **暫定（共通Dialog）**：予定詳細の上で収支を編集するため、開いているDialogを管理し最前面だけがTab/Escapeを処理。スクロール禁止は最初のDialogで開始し最後に元へ戻す。子を閉じると親の操作要素へフォーカスを戻し、親子同時終了や操作要素の消滅にも対応。既存のnative top layer、未保存確認、全画面・safe area・VisualViewport対応を維持する。SelectFieldにも入力エラー/説明の共通構造を追加。
+
+追加依存はなく、既存のReact/Router/Luxonと共通UIを利用する。D-01〜D-11、DBスキーマ、認証、Host/Origin、127.0.0.1限定は変更しない。

@@ -62,18 +62,43 @@ export function InputField({
 
 export function SelectField({
   label,
+  error,
+  hint,
   id: providedId,
   children,
   ...props
-}: SelectHTMLAttributes<HTMLSelectElement> & { label: string }) {
-  const generatedId = useId()
-  const id = providedId ?? generatedId
+}: SelectHTMLAttributes<HTMLSelectElement> & FieldProps) {
+  const generatedId = useId(),
+    id = providedId ?? generatedId
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <select {...props} id={id}>
+      <select
+        {...props}
+        id={id}
+        aria-invalid={error ? true : props['aria-invalid']}
+        aria-describedby={
+          [
+            props['aria-describedby'],
+            hint && `${id}-hint`,
+            error && `${id}-error`,
+          ]
+            .filter(Boolean)
+            .join(' ') || undefined
+        }
+      >
         {children}
       </select>
+      {hint && (
+        <p id={`${id}-hint`} className="field-hint">
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p id={`${id}-error`} className="field-error" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   )
 }

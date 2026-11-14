@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { StrictMode, useRef, useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { Dialog } from '../src/components/ui/Dialog'
@@ -219,4 +225,56 @@ it('可視viewport変更をスマホダイアログの寸法へ反映する', ()
     '300px',
   )
   expect(dialog.style.getPropertyValue('--dialog-viewport-top')).toBe('100px')
+})
+
+function NestedDialogs() {
+  const [parent, setParent] = useState(true),
+    [child, setChild] = useState(false)
+  return (
+    <Dialog
+      open={parent}
+      onClose={() => setParent(false)}
+      title="親ダイアログ"
+      description="説明"
+    >
+      <Button onClick={() => setChild(true)}>子を開く</Button>
+      <Dialog
+        open={child}
+        onClose={() => setChild(false)}
+        title="子ダイアログ"
+        description="説明"
+      >
+        <p>子の内容</p>
+      </Dialog>
+    </Dialog>
+  )
+}
+it('入れ子のEscapeは子だけを閉じ、親へフォーカスとスクロール固定を戻す', async () => {
+  render(<NestedDialogs />)
+  const trigger = screen.getByRole('button', { name: '子を開く' })
+  trigger.focus()
+  fireEvent.click(trigger)
+  const child = screen.getByRole('dialog', { name: '子ダイアログ' })
+  fireEvent(child, new Event('cancel', { cancelable: true, bubbles: true }))
+  await waitFor(() => expect(trigger).toHaveFocus())
+  expect(
+    screen.getByRole('dialog', { name: '親ダイアログ' }),
+  ).toBeInTheDocument()
+  expect(
+    screen.queryByRole('dialog', { name: '子ダイアログ' }),
+  ).not.toBeInTheDocument()
+  expect(document.body.style.overflow).toBe('hidden')
+  fireEvent.click(
+    within(screen.getByRole('dialog', { name: '親ダイアログ' })).getByRole(
+      'button',
+      { name: '閉じる' },
+    ),
+  )
+  expect(document.body.style.overflow).toBe('')
+})
+it('親子を同時にアンマウントしてもスクロール固定が残らない', () => {
+  const result = render(<NestedDialogs />)
+  fireEvent.click(screen.getByRole('button', { name: '子を開く' }))
+  result.unmount()
+  expect(document.body.style.overflow).toBe('')
 })

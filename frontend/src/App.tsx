@@ -1,12 +1,8 @@
+import { TransactionsPage } from './features/transactions/TransactionsPage'
 import { CalendarPage } from './features/calendar/CalendarPage'
 import { Route, Routes } from 'react-router'
 import { AppLayout } from './components/layout/AppLayout'
-import {
-  BudgetPage,
-  HomePage,
-  NotFoundPage,
-  TransactionsPage,
-} from './pages/WorkspacePages'
+import { BudgetPage, HomePage, NotFoundPage } from './pages/WorkspacePages'
 
 export default function App() {
   return (

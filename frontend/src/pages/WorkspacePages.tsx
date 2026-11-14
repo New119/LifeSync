@@ -1,9 +1,9 @@
 import { Link } from 'react-router'
 import { PageHeader } from '../components/layout/PageHeader'
 import { destinations } from '../lib/navigation'
-import { InputField, SelectField } from '../components/ui/Form'
+import { InputField } from '../components/ui/Form'
 import { Icon, type IconName } from '../components/ui/Icon'
-import { useUrlState, type TransactionFilter } from '../lib/url-state'
+import { useUrlState } from '../lib/url-state'
 
 function MonthControl() {
   const { month, update } = useUrlState()
@@ -91,40 +91,9 @@ export function HomePage() {
       <p className="development-note">
         <Icon name="info" />
         <span>
-          カレンダーで予定を記録できます。ホームの月次集計や直近の予定は、後続の開発で表示します。
+          カレンダーで予定、家計簿で収支を記録できます。ホームの月次集計や直近の予定は、後続の開発で表示します。
         </span>
       </p>
-    </>
-  )
-}
-
-export function TransactionsPage() {
-  const { type, update } = useUrlState()
-  return (
-    <>
-      <PageHeader
-        title="家計簿"
-        description="毎日の収入と支出を整理。"
-        controls={
-          <>
-            <MonthControl />
-            <SelectField
-              label="種別"
-              value={type}
-              onChange={(event) =>
-                update({ type: event.target.value as TransactionFilter })
-              }
-            >
-              <option value="all">すべて</option>
-              <option value="expense">支出</option>
-              <option value="income">収入</option>
-            </SelectField>
-          </>
-        }
-      />
-      <Foundation icon="transactions" title="日々のお金を、ていねいに記録">
-        対象月と種別をURLに保持しています。収支の一覧・登録・絞り込みは、後続の開発で利用できるようになります。
-      </Foundation>
     </>
   )
 }

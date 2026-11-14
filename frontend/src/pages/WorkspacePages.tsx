@@ -3,11 +3,7 @@ import { PageHeader } from '../components/layout/PageHeader'
 import { destinations } from '../lib/navigation'
 import { InputField, SelectField } from '../components/ui/Form'
 import { Icon, type IconName } from '../components/ui/Icon'
-import {
-  useUrlState,
-  type CalendarView,
-  type TransactionFilter,
-} from '../lib/url-state'
+import { useUrlState, type TransactionFilter } from '../lib/url-state'
 
 function MonthControl() {
   const { month, update } = useUrlState()
@@ -95,49 +91,9 @@ export function HomePage() {
       <p className="development-note">
         <Icon name="info" />
         <span>
-          現在は共通UIの整備段階です。月次集計や直近の予定は、後続の開発で表示します。
+          カレンダーで予定を記録できます。ホームの月次集計や直近の予定は、後続の開発で表示します。
         </span>
       </p>
-    </>
-  )
-}
-
-export function CalendarPage() {
-  const { date, view, update } = useUrlState()
-  return (
-    <>
-      <PageHeader
-        title="カレンダー"
-        description="日々の予定を見渡す場所。"
-        controls={
-          <>
-            <InputField
-              label="選択日"
-              type="date"
-              min="0001-01-01"
-              max="9999-12-31"
-              value={date}
-              onChange={(event) => update({ date: event.target.value })}
-            />
-            <div className="calendar-view-control">
-              <SelectField
-                label="表示"
-                value={view}
-                onChange={(event) =>
-                  update({ view: event.target.value as CalendarView })
-                }
-              >
-                <option value="month">月</option>
-                <option value="week">週</option>
-                <option value="day">日</option>
-              </SelectField>
-            </div>
-          </>
-        }
-      />
-      <Foundation icon="calendar" title="予定を見渡せるカレンダーへ">
-        選択した日付をURLに保持しています。予定の表示・登録は、後続の開発で利用できるようになります。
-      </Foundation>
     </>
   )
 }

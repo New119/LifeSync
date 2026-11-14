@@ -108,24 +108,24 @@ test('再読込・実際の戻る/進むでURL状態を復元する', async ({ p
   await page.goForward()
   await expect(page.getByLabel('種別')).toHaveValue('income')
   await page.goto('/calendar?date=2024-02-29&view=week')
-  await expect(page.getByLabel('選択日')).toHaveValue('2024-02-29')
+  await expect(page.getByLabel('選択日', { exact: true })).toHaveValue('2024-02-29')
   await expect(page.getByLabel('表示')).toHaveValue('week')
-  await page.getByLabel('選択日').fill('2026-11-12')
+  await page.getByLabel('選択日', { exact: true }).fill('2026-11-12')
   await page.getByLabel('表示').selectOption('day')
   await page.reload()
-  await expect(page.getByLabel('選択日')).toHaveValue('2026-11-12')
+  await expect(page.getByLabel('選択日', { exact: true })).toHaveValue('2026-11-12')
   await expect(page.getByLabel('表示')).toHaveValue('day')
   await page.goBack()
   await expect(page.getByLabel('表示')).toHaveValue('week')
   await page.goBack()
-  await expect(page.getByLabel('選択日')).toHaveValue('2024-02-29')
+  await expect(page.getByLabel('選択日', { exact: true })).toHaveValue('2024-02-29')
   await page.goForward()
-  await expect(page.getByLabel('選択日')).toHaveValue('2026-11-12')
+  await expect(page.getByLabel('選択日', { exact: true })).toHaveValue('2026-11-12')
 })
 
 test('不正クエリは安全な値で表示する', async ({ page }) => {
   await page.goto('/calendar?date=2026-02-30&view=bad')
-  await expect(page.getByLabel('選択日')).not.toHaveValue('')
+  await expect(page.getByLabel('選択日', { exact: true })).not.toHaveValue('')
   await expect(page.getByLabel('表示')).toHaveValue('month')
   await page.goto('/transactions?month=0000-13&type=bad')
   await expect(page.getByLabel('対象月')).not.toHaveValue('')
@@ -148,7 +148,7 @@ for (const width of [375, 768, 1440]) {
     if (width === 768) {
       for (
         let index = 0;
-        index < 25 &&
+        index < 150 &&
         !(await page
           .getByRole('button', { name: 'ナビゲーションを開閉' })
           .evaluate((e) => e === document.activeElement));
@@ -164,7 +164,7 @@ for (const width of [375, 768, 1440]) {
       .getByRole('link', { name: 'カレンダー', exact: true })
     for (
       let index = 0;
-      index < 30 &&
+      index < 150 &&
       !(await calendar.evaluate((e) => e === document.activeElement));
       index++
     )
@@ -177,7 +177,7 @@ for (const width of [375, 768, 1440]) {
     const trigger = page.getByRole('button', { name: 'LifeSyncについて' })
     for (
       let index = 0;
-      index < 25 &&
+      index < 150 &&
       !(await trigger.evaluate((e) => e === document.activeElement));
       index++
     )

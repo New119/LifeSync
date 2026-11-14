@@ -88,6 +88,7 @@ h3 {
   margin-bottom: 8px;
 }
 .skip-link {
+  clip-path: inset(50%);
   position: fixed;
   top: 8px;
   left: 12px;
@@ -99,6 +100,7 @@ h3 {
   border-radius: 8px;
 }
 .skip-link:focus {
+  clip-path: none;
   transform: translateY(0);
 }
 .app-shell {
@@ -748,15 +750,18 @@ h3 {
   .dialog {
     width: 100%;
     max-width: none;
-    height: 100dvh;
-    max-height: 100dvh;
+    height: var(--dialog-viewport-height, 100dvh);
+    max-height: var(--dialog-viewport-height, 100dvh);
+    position: fixed;
+    top: var(--dialog-viewport-top, 0px);
+    bottom: auto;
     border: 0;
     border-radius: 0;
     margin: 0;
   }
   .dialog-layout {
     height: 100%;
-    max-height: 100dvh;
+    max-height: var(--dialog-viewport-height, 100dvh);
   }
   .dialog-header {
     padding: max(16px, env(safe-area-inset-top))

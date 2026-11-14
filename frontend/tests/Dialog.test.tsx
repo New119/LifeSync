@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { StrictMode, useState } from 'react'
+import { StrictMode, useRef, useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { Dialog } from '../src/components/ui/Dialog'
 import { Button, InputField } from '../src/components/ui/Form'
@@ -20,9 +20,11 @@ beforeEach(() => {
 
 function Harness({
   dirty = false,
+  busy = false,
   error,
 }: {
   dirty?: boolean
+  busy?: boolean
   error?: string
 }) {
   const [open, setOpen] = useState(false)
@@ -36,6 +38,7 @@ function Harness({
         title="共通フォーム"
         description="テスト用の入力"
         isDirty={dirty && value !== ''}
+        closeDisabled={busy}
       >
         <InputField
           label="件名"
@@ -150,4 +153,70 @@ it('Escapeの未保存確認を取り消すと入力とフォーカスを復元�
   fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
   await waitFor(() => expect(input).toHaveFocus())
   expect(input).toHaveValue('編集を継続')
+})
+
+it('保存中はEscapeと閉じる操作でダイアログを失わない', () => {
+  render(<Harness busy />)
+  fireEvent.click(screen.getByRole('button', { name: '開く' }))
+  expect(
+    screen.getByRole('button', { name: 'ダイアログを閉じる' }),
+  ).toBeDisabled()
+  fireEvent(
+    screen.getByRole('dialog'),
+    new Event('cancel', { cancelable: true }),
+  )
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+})
+
+function RemovedTrigger() {
+  const [open, setOpen] = useState(false),
+    [visible, setVisible] = useState(true)
+  const fallback = useRef<HTMLButtonElement>(null)
+  return (
+    <>
+      <Button ref={fallback}>次の操作</Button>
+      {visible && <Button onClick={() => setOpen(true)}>詳細を開く</Button>}
+      <Dialog
+        open={open}
+        onClose={() => {
+          setOpen(false)
+          setVisible(false)
+        }}
+        title="削除テスト"
+        description="説明"
+        returnFocusRef={fallback}
+      >
+        <p>内容</p>
+      </Dialog>
+    </>
+  )
+}
+it('操作要素が同じコミットで消えた場合は代わりの操作へフォーカスを戻す', async () => {
+  render(<RemovedTrigger />)
+  const trigger = screen.getByRole('button', { name: '詳細を開く' })
+  trigger.focus()
+  fireEvent.click(trigger)
+  fireEvent.click(screen.getByRole('button', { name: '閉じる' }))
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: '次の操作' })).toHaveFocus(),
+  )
+})
+
+it('可視viewport変更をスマホダイアログの寸法へ反映する', () => {
+  const viewport = Object.assign(new EventTarget(), {
+    height: 500,
+    offsetTop: 100,
+  })
+  vi.stubGlobal('visualViewport', viewport)
+  openDialog()
+  const dialog = screen.getByRole('dialog')
+  expect(dialog.style.getPropertyValue('--dialog-viewport-height')).toBe(
+    '500px',
+  )
+  viewport.height = 300
+  viewport.dispatchEvent(new Event('resize'))
+  expect(dialog.style.getPropertyValue('--dialog-viewport-height')).toBe(
+    '300px',
+  )
+  expect(dialog.style.getPropertyValue('--dialog-viewport-top')).toBe('100px')
 })

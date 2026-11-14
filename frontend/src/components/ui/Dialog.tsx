@@ -1,4 +1,11 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { Button } from './Form'
 
 interface DialogProps {
@@ -9,6 +16,8 @@ interface DialogProps {
   children: ReactNode
   footer?: ReactNode | ((requestClose: () => void) => ReactNode)
   isDirty?: boolean
+  closeDisabled?: boolean
+  returnFocusRef?: RefObject<HTMLElement | null>
 }
 
 export function Dialog({ open, ...props }: DialogProps) {
@@ -23,6 +32,8 @@ function DialogSession({
   children,
   footer,
   isDirty = false,
+  closeDisabled = false,
+  returnFocusRef,
 }: Omit<DialogProps, 'open'>) {
   const ref = useRef<HTMLDialogElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -37,6 +48,7 @@ function DialogSession({
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null
+    const fallbackFocus = returnFocusRef?.current
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     dialog.showModal() // Native top layer makes everything outside the modal inert.
@@ -44,7 +56,37 @@ function DialogSession({
     return () => {
       dialog.close()
       document.body.style.overflow = previousOverflow
-      if (trigger?.isConnected) trigger.focus()
+      const restore = () => {
+        if (document.querySelector('dialog[open]')) return
+        if (trigger?.isConnected) trigger.focus()
+        else if (fallbackFocus?.isConnected) fallbackFocus.focus()
+      }
+      restore()
+      // A successful mutation can remove the trigger later in this same commit.
+      queueMicrotask(restore)
+    }
+  }, [returnFocusRef])
+
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport,
+      dialog = ref.current!
+    if (!viewport) return
+    const resize = () => {
+      dialog.style.setProperty(
+        '--dialog-viewport-height',
+        `${viewport.height}px`,
+      )
+      dialog.style.setProperty(
+        '--dialog-viewport-top',
+        `${viewport.offsetTop}px`,
+      )
+    }
+    resize()
+    viewport.addEventListener('resize', resize)
+    viewport.addEventListener('scroll', resize)
+    return () => {
+      viewport.removeEventListener('resize', resize)
+      viewport.removeEventListener('scroll', resize)
     }
   }, [])
 
@@ -53,6 +95,7 @@ function DialogSession({
   }, [confirming])
 
   function requestClose() {
+    if (closeDisabled) return
     if (isDirty) {
       setReturnFocus(document.activeElement as HTMLElement)
       setConfirming(true)
@@ -77,6 +120,7 @@ function DialogSession({
       aria-describedby={`${id}-description`}
       onCancel={(event) => {
         event.preventDefault()
+        if (closeDisabled) return
         if (confirming) resume()
         else requestClose()
       }}
@@ -114,6 +158,7 @@ function DialogSession({
             <Button
               ref={closeRef}
               aria-label="ダイアログを閉じる"
+              disabled={closeDisabled}
               onClick={requestClose}
             >
               ×

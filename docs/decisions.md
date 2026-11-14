@@ -170,3 +170,20 @@ Issue #8のみ実装。第3・4章を優先し、既存API型・health接続確�
 - **暫定（ダイアログ）**：HTMLのdialog.showModalを採用。ブラウザのtop layer/inertと共通Tab循環で背景操作を防ぐ。説明・タイトルをARIAで関連付け、Escape、初期フォーカス、終了時のフォーカス復帰、背景スクロール固定を共通化。open=false/アンマウントで閉じるため、再読込時は閉じる仕様どおり。
 - 未保存状態は親がisDirtyで渡す。閉じる・Escapeは確認へ進み、編集継続なら入力DOMを保持し元のフォーカスへ戻す。確認画面のEscapeは編集継続。独自footerはrequestCloseを受け取ってキャンセルを接続し、親のonClose直接呼出しは保存成功等の確定終了に限定する。今回は実取引のフォームや保存APIを追加しない。
 - 共通PageHeaderはcontrols/actionsスロットを持ち、将来の年月・今日・追加メニューを差し込める。画面の業務データの取得・集計・編集、FullCalendarの描画は対応する後続Issueの範囲。D-01〜D-11の確定状況は変更しない。
+
+## LS-09：カレンダー・予定CRUD（2026-11-14）
+
+Issue #9のみ。依存LS-05/LS-08は完了済み。バックエンドのコード・DB構造・API契約・API型・認証・CORS・Host/Origin・127.0.0.1限定起動を変更しない。支出関連は全期間金額・件数の表示だけで、登録・紐付け操作はLS-10へ残す。
+
+- **確定（今回の指示）**：FullCalendar 6.1.22を維持し、daygrid/timegrid/interaction/luxon3を使う。locale=ja、timeZone=Asia/Tokyo、firstDay=1。PCは月・週・日、767px以下は月＋選択日一覧。既存AppLayout/PageHeader/Dialog/フォームを再利用し、ライブラリ追加・v7/Premium導入はしない。
+- **暫定（画面分割）**：features/calendarへページ、描画ラッパー、API、日時、アダプター、フォーム、ダイアログを分ける。描画ラッパーはReact.lazy/Suspenseで読み込み、共通画面へFullCalendar一式を含めない。既存の大きな一括bundle警告を解消する。描画モジュールの読込失敗は境界コンポーネントで受け止め、共通ナビを残したままURLを維持した再読み込みを案内する。
+- **暫定（URL同期）**：URLのdate/viewを正本とし、ツールバー操作はURLだけを更新する。FullCalendarはgotoDate/changeViewで追従し、datesSetは表示範囲の通知だけに使う。v6 React接続の同期portal更新とReactのcommitが衝突しないよう、命令的な移動はrequestAnimationFrame内で行い、古いフレームを中止する。スマホでは実効表示を月へ固定し、元のview=week/dayをURLに保持。PCへ戻せばその表示へ戻す。
+- **暫定（操作）**：スマホの日付セルは選択、PCの日付/時間セルは選択＋新規フォーム。追加ボタン・日付入力・選択日一覧からキーボードだけでも同じ予定管理を完了できる。新規は終日を初期値とし、時刻セルからはクリック時刻＋1時間を初期値にする。終日の切替後の初期時刻は9〜10時。
+- **暫定（終日UI表現）**：フォームの終了日は利用者に分かる「この日を含む」とし、送信時に1日加算してAPIの排他的end_dateへ変換。詳細表示・編集の読取りでは1日戻す。DB/APIの排他境界は変更しない。9999-12-31の翌日をAPI日付で表現できない場合は入力エラーとする。
+- 時刻はLuxonの明示的なAsia/Tokyoで入力を解釈し、秒と+09:00付きで送る。UTC出力はゾーンを保持してFullCalendarへ渡す。予定型はFullCalendarへ依存させず専用adapterで変換。未変更の期間はPATCHから除外し、UTCの元の小数秒精度を失わない。表示・編集の日時にブラウザのlocalを使わない。
+- **暫定（取得と競合）**：datesSetのDateをJST業務日付へ変換し、前後月セルも含む[from,to)を100件ずつ取得する。件数と重複を検査し、不完全な結果を成功表示しない。AbortControllerと取得キーで旧範囲・旧再取得の結果を破棄。作成・更新・削除成功時に一覧を再取得し、編集後は詳細も再取得する。POSTは自動再送しない。
+- JSONは必須項目・UUID・日付/UTC時刻・期間・真偽値・安全な整数を実行時検証する。エラー本文のSQLや内部messageは表示せず、statusと既知の項目パスだけを安全な日本語へ変換。PATCHは変更項目だけ、種別切替時は4期間列＋all_day、更新/削除はexpected_versionを送る。409では保存を止めて入力を保持し、最新値を別に表示する。入力の置換は明示確認後だけで、自動マージ/自動再送はしない。
+- **暫定（Dialog拡張）**：保存/削除中の閉じる・Escapeを止めるcloseDisabledを追加。削除や再取得で起点DOMが消えた場合は指定の予定追加ボタンへ戻す。同じReact commitのDOM削除後も確認する。VisualViewportのresize/scrollでスマホDialog寸法を更新し、内容スクロールとフッターで最終入力を読める構造を維持する。未保存確認は既存のisDirtyを利用し、編集内容を隠すだけで保持する。
+- **確定（テストの分離）**：Playwright専用のserve_api.pyが一時SQLiteへAlembic適用・ダミーユーザー初期化を行い、そのプロセスだけSettings dependencyを差し替える。.env/開発DBを使用しない。予定・支出の固定データは既存API経由で登録し、所有者・JSON・Host/Origin等は本来のAPI処理を通す。バックエンドにテスト用ルートを追加しない。
+
+[FullCalendar v6 Luxon](https://legacy.fullcalendar.io/v6/luxon)、[v6 datesSet](https://legacy.fullcalendar.io/v6/datesSet)、[v6 day-cell hooks](https://legacy.fullcalendar.io/v6/day-cell-render-hooks)を確認した。D-01〜D-11の確定状況や金額の計上・認証・公開境界に変更なし。実機確認の未実施項目はverification.mdへ記録する。

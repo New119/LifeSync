@@ -3,6 +3,7 @@ import {
   type ComponentProps,
   type InputHTMLAttributes,
   type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
 } from 'react'
 
 export function Button({
@@ -73,6 +74,42 @@ export function SelectField({
       <select {...props} id={id}>
         {children}
       </select>
+    </div>
+  )
+}
+
+export function TextareaField({
+  label,
+  error,
+  hint,
+  id: providedId,
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & FieldProps) {
+  const generatedId = useId(),
+    id = providedId ?? generatedId
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <textarea
+        {...props}
+        id={id}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={
+          [hint && `${id}-hint`, error && `${id}-error`]
+            .filter(Boolean)
+            .join(' ') || undefined
+        }
+      />
+      {hint && (
+        <p className="field-hint" id={`${id}-hint`}>
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p className="field-error" role="alert" id={`${id}-error`}>
+          {error}
+        </p>
+      )}
     </div>
   )
 }

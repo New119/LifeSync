@@ -1,6 +1,5 @@
+import { expect, test } from './fixtures'
 import {
-  expect,
-  test,
   type APIRequestContext,
   type Page,
   type Locator,
@@ -263,6 +262,7 @@ test('家計簿で支出作成→予定A→解除→予定B、件数と月次金
   await editor.getByRole('button', { name: '保存', exact: true }).click()
   await expect(editor).not.toBeVisible()
   const after = await getTransaction(request, row.id)
+  expect(after.id).toBe(row.id)
   expect(after.event_id).toBe(b.id)
   expect(after.amount_yen).toBe(1200)
   expect(after.occurred_on).toBe('2017-08-12')
@@ -379,7 +379,10 @@ test('予定詳細から支出追加・既存支出紐付け・解除・予定�
     const after = await getTransaction(request, row.id)
     expect(after.event_id).toBeNull()
     expect(after.amount_yen).toBe(row.amount_yen)
+    expect(after.occurred_on).toBe(row.occurred_on)
+    expect(after.category_id).toBe(row.category_id)
   }
+  expect((await request.get(`/api/v1/events/${a.id}`)).status()).toBe(404)
   expect((await monthly(request, '2017-08')).expense_yen).toBe(
     before.expense_yen,
   )

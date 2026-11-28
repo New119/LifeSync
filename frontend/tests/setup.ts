@@ -1,8 +1,13 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
-import { afterEach } from 'vitest'
+import { afterEach, beforeEach, vi } from 'vitest'
 
 afterEach(cleanup)
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-11-14T03:00:00Z'))
+})
+afterEach(() => vi.useRealTimers())
 
 // jsdom has no dialog top layer. Browser focus/inert behavior is tested in Playwright.
 Object.defineProperties(HTMLDialogElement.prototype, {

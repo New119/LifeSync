@@ -113,6 +113,17 @@ APIへの通信は相対パス `/api` を使い、Viteのproxyで8000へ転送�
 
 `npm run test:e2e` はChromiumで幅320/360/375/390/768/1024/1440pxとキーボード操作を検証し、各幅の `home.png` / `dialog.png` をGit対象外の `frontend/test-results/` に保存します。WebKitでの追加確認は `npx playwright install --with-deps webkit` の後に `npx playwright test --browser=webkit`。いずれも両サーバーは127.0.0.1限定です。E2Eは起動ごとに一時SQLiteへマイグレーション・ダミーユーザー初期化を行い、既存API経由でテスト用の予定・支出を登録します。開発DBと.envは使用しません。実機スマホでの確認は未実施です。
 
+### MVP検証・性能計測（LS-12）
+
+`npm run test:e2e` は既定でブラウザTZをAsia/Tokyoにし、ブラウザ時計とテスト用APIの業務日を2026-11-14に固定します（テスト専用。開発/本番の時計は変わりません）。最大長・最大金額の表示、キーボードのみの主要操作、応答消失時の重複防止、3つのブラウザTZでの業務日付も検証します。T-01〜T-19・重要E2Eとテストの対応は `docs/LS-12-test-inventory.md`、実行結果は `docs/verification.md` を参照してください。
+
+API性能はbackendで次を実行します。一時SQLiteへ収支1万件・予定2千件を作り、127.0.0.1のuvicornへ実HTTPで計測して、終了時にDBとサーバーを破棄します。開発DBは使いません。
+
+```bash
+cd backend
+uv run python -m scripts.benchmark_api --output /tmp/ls12-perf.json
+```
+
 ### カレンダー・予定管理（LS-09）
 
 `/calendar?date=2026-11-22&view=month` で利用できます。開発DBは上記のマイグレーション・初期化とLOCAL_USER_ID設定を済ませてください。

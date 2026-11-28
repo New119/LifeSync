@@ -64,6 +64,9 @@ jobs:
       - run: npm test
         env:
           TZ: America/Los_Angeles
+      - run: npm test -- --maxWorkers=2
+        env:
+          TZ: Asia/Tokyo
       - run: npm run build
       - uses: actions/setup-python@v5
         with:

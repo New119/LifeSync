@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 test('Reactが起動しVite proxy経由でFastAPIに接続できる', async ({
   page,

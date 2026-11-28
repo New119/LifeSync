@@ -1,9 +1,5 @@
-import {
-  expect,
-  test,
-  type APIRequestContext,
-  type Page,
-} from '@playwright/test'
+import { expect, test } from './fixtures'
+import { type APIRequestContext, type Page } from '@playwright/test'
 let transactionIds: string[] = [],
   eventIds: string[] = [],
   months: string[] = []
@@ -283,7 +279,9 @@ test('過去月のホームから今日の予定を追加し、直近予定を�
   await trigger.click()
   const dialog = page.getByRole('dialog', { name: '予定を追加', exact: true })
   await expect(dialog.getByLabel('開始日', { exact: true })).toHaveValue(today)
-  await dialog.getByLabel('件名', { exact: true }).fill('ホームから追加した予定')
+  await dialog
+    .getByLabel('件名', { exact: true })
+    .fill('ホームから追加した予定')
   const created = page.waitForResponse(
     (response) =>
       response.request().method() === 'POST' &&
@@ -494,4 +492,18 @@ test('予定詳細で登録した支出が家計簿とホームへ一度だけ�
     await request.get(`/api/v1/transactions?month=${month}`)
   ).json()
   expect(rows.total).toBe(1)
+  expect(rows.items[0].id).toBe(row.id)
+  expect(rows.items[0].event_id).toBe(scheduled.id)
+  await page.goto('/calendar?date=2041-12-22')
+  await page
+    .getByRole('region', { name: '選択日の予定' })
+    .getByRole('button', { name: /ホーム連携検証/ })
+    .click()
+  const revisited = page.getByRole('dialog', {
+    name: '予定の詳細',
+    exact: true,
+  })
+  await expect(revisited.locator('.linked-expenses')).toContainText('￥1,200')
+  await expect(revisited.locator('.linked-expenses')).toContainText('1件')
+  expect((await summary(request, '2041-12')).expense_yen).toBe(0)
 })

@@ -25,6 +25,7 @@
   border: 1px solid #e2e8f0;
   border-radius: 12px;
   background: white;
+  container-type: inline-size;
 }
 .metric-card > span {
   font-size: 14px;
@@ -36,6 +37,13 @@
   font-size: clamp(18px, 2vw, 26px);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+/* Shrink only long amounts (measured up to ~0.69em per glyph; 0.75 leaves margin for OS fonts) so digits do not split mid-number in narrow cards. */
+.metric-card > strong.metric-amount {
+  font-size: min(
+    clamp(18px, 2vw, 26px),
+    max(12px, calc(100cqi / (var(--metric-chars) * 0.75)))
+  );
 }
 .dashboard-columns {
   display: grid;

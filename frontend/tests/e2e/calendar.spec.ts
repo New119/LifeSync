@@ -1,4 +1,5 @@
-import { expect, test, type APIRequestContext } from '@playwright/test'
+import { expect, test } from './fixtures'
+import type { APIRequestContext } from '@playwright/test'
 
 // The server is initialized in serve_api.py with this fixture user's fixed categories.
 const foodCategory = '43648a6a-afcf-5a88-917e-0e446e20bcb9'

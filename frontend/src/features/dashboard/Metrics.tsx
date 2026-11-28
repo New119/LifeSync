@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import type { MonthlySummary } from '../../types/summaries'
 import { yen } from '../transactions/transactionState'
 export function Remaining({ summary }: { summary: MonthlySummary }) {
@@ -32,7 +33,16 @@ export function Metrics({ summary }: { summary?: MonthlySummary }) {
           aria-label={label}
         >
           <span>{label}</span>
-          <strong>{value ?? '未取得'}</strong>
+          <strong
+            className={typeof value === 'string' ? 'metric-amount' : undefined}
+            style={
+              typeof value === 'string'
+                ? ({ '--metric-chars': value.length } as CSSProperties)
+                : undefined
+            }
+          >
+            {value ?? '未取得'}
+          </strong>
         </div>
       ))}
     </section>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, InputField, TextareaField } from '../../components/ui/Form'
 import type { EventResponse } from '../../types/events'
 import {
@@ -50,6 +50,7 @@ export function EventForm({
   const [latest, setLatest] = useState<EventResponse | null>(null)
   const [replacing, setReplacing] = useState(false)
   const [pending, setPending] = useState(false)
+  const inFlight = useRef(false)
   const [checking, setChecking] = useState(false)
   useEffect(() => {
     onBlocked(error instanceof CalendarApiError && error.status === 409)
@@ -63,7 +64,11 @@ export function EventForm({
     setValues((previous) => ({ ...previous, [key]: value }))
 
   async function submit() {
-    if (pending || (error instanceof CalendarApiError && error.status === 409))
+    if (
+      inFlight.current ||
+      pending ||
+      (error instanceof CalendarApiError && error.status === 409)
+    )
       return
     const checked = validateValues(values)
     const patch = base ? eventPatch(values, base) : null
@@ -86,6 +91,7 @@ export function EventForm({
       setError(new Error('unchanged'))
       return
     }
+    inFlight.current = true
     setPending(true)
     onBusy(true)
     setError(null)
@@ -113,6 +119,7 @@ export function EventForm({
         )
       }
     } finally {
+      inFlight.current = false
       setPending(false)
       onBusy(false)
     }

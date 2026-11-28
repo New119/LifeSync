@@ -2,6 +2,7 @@
 
 # ruff: noqa: E402 -- Test-only imports follow the explicit backend sys.path setup.
 import sys
+from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
@@ -14,6 +15,7 @@ from alembic import command
 from alembic.config import Config
 
 from app.api.dependencies import get_settings
+from app.core.clock import today_jst
 from app.core.config import Settings
 from app.db.seed import initialize
 from app.db.session import create_db_engine
@@ -30,6 +32,7 @@ if __name__ == "__main__":
         initialize(engine, owner)
         engine.dispose()
         app = create_app()
+        app.dependency_overrides[today_jst] = lambda: date(2026, 11, 14)
         app.dependency_overrides[get_settings] = lambda: Settings(
             _env_file=None, database_url=url, local_user_id=owner
         )

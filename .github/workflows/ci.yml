@@ -77,3 +77,4 @@ jobs:
       - run: uv sync --locked --project ../backend
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - run: npx playwright test -c playwright.remote.config.ts

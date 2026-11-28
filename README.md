@@ -2,7 +2,7 @@
 
 **LifeSync** は、カレンダーと家計管理を1つにまとめるWebアプリの個人開発プロジェクトです。最初は自分専用のローカルMVPを作り、将来は認証を導入して複数ユーザー向けに一般公開することを目指します。
 
-> **現在の状態：v0.1（ローカルMVP）— LS-13 バックアップ/復元を整備**。日本時間のカレンダーと予定CRUD、収支CRUD・予定との紐付け、ホームの月次指標・カテゴリ別支出グラフ/表・直近予定、月間予算の管理に加え、SQLiteの検証付きバックアップと復元を利用できます。PC内（127.0.0.1）専用で、認証・スマホ実機からの利用・公開は後続フェーズです。
+> **現在の状態：v0.2a作業中 — LS-14 ログインとTailscale経由のスマホ接続を追加**。日本時間のカレンダーと予定CRUD、収支CRUD・予定との紐付け、ホームの月次指標・カテゴリ別支出グラフ/表・直近予定、月間予算の管理に加え、SQLiteの検証付きバックアップと復元を利用できます。開発用のlocalモードはPC内（127.0.0.1）専用で、スマホ実機からはTailscale経由のremoteモード（パスワード＋二段階認証）で使います。一般公開はしません。
 
 ## めざす体験
 
@@ -130,6 +130,54 @@ uv run alembic upgrade head   # 古いマイグレーション版のバックア
 ```
 
 `.env` の `LOCAL_USER_ID` はバックアップ時と同じ値にしてください。異なると別ユーザーとして扱われ、復元したデータが表示されません。SHA-256やmanifestが一致しないバックアップ、このバージョンが知らないマイグレーション版のバックアップは復元しません。
+
+### スマホから使う（Tailscale・LS-14）
+
+外出先のスマホから使うときは、自宅PCでLifeSyncを動かし、[Tailscale](https://tailscale.com/)（自分の端末だけが参加できるVPN）経由でHTTPS接続します。インターネットには公開しません。アプリ側でもパスワードと二段階認証（認証アプリの6桁コード）でログインします。
+
+**1回だけの準備**
+
+1. DBを最新にします（認証用テーブルを追加するマイグレーション0002）。
+   ```sh
+   cd backend
+   uv run alembic upgrade head
+   ```
+2. ログイン情報を設定します。パスワード（12〜128文字）を2回入力すると「キー」が表示されるので、スマホの認証アプリ（Google Authenticator、Microsoft Authenticatorなど）で「セットアップキーを入力」→「時間ベース」で登録し、表示された6桁を入力します。キーは他人に見せないでください。
+   ```sh
+   uv run python -m app.auth_admin setup
+   ```
+3. Tailscaleのアカウントを作り、**PC（Windows）とスマホ**にTailscaleアプリを入れて同じアカウントでログインします。管理画面（login.tailscale.com）の DNS で MagicDNS と「HTTPS Certificates」を有効にします。HTTPS証明書を使うとPCの端末名が公開の証明書ログに載るため、個人情報を含まない端末名にしてください。
+4. フロントをビルドします（remoteではFastAPIがビルド済み画面を配信し、Viteは使いません）。
+   ```sh
+   cd frontend
+   npm run build
+   ```
+5. ルートの `.env` に次を追加します。URLはPCのTailscale名（`tailscale status` や手順7の表示で確認）です。
+   ```sh
+   ACCESS_MODE=remote
+   PUBLIC_ORIGIN=https://あなたのPC名.あなたのtailnet名.ts.net
+   ```
+
+**起動と接続**
+
+6. APIを起動します。remoteではログイン情報・`PUBLIC_ORIGIN`・ビルド済み画面がそろっていないと起動を拒否します。bind先は常に `127.0.0.1` です。
+   ```sh
+   cd backend
+   uv run --locked python -m app
+   ```
+7. Windows の PowerShell で、tailnet内だけにHTTPSで中継します（`--bg` でPC再起動後も継続）。**`tailscale funnel` は使わないでください**（インターネット全体に公開されます）。
+   ```powershell
+   tailscale serve --bg 8000
+   tailscale serve status    # 「Available within your tailnet」と https://…ts.net を確認
+   ```
+8. スマホのTailscaleを接続した状態で、SafariまたはChromeで `https://あなたのPC名.….ts.net` を開き、ログインします。
+
+- PCがスリープ・電源オフのときは使えません。PCでも同じURLを開いて使います（remote中は `http://127.0.0.1:5173` の開発画面は使えません）。
+- 中継の停止は `tailscale serve reset`。開発に戻すときは `.env` の `ACCESS_MODE` を外して（または `local`）APIを再起動します。
+- ログインは最終操作から14日、ログインから最長30日で切れます。5回続けて失敗すると15分（以後は倍、最大24時間）ロックされます。
+- **スマホや認証アプリを紛失したら**、PCで `uv run python -m app.auth_admin setup --reset`（パスワードとキーを再設定し全端末をログアウト）を実行します。全端末のログアウトだけなら `revoke-sessions`、状態確認は `status` です。
+- パスワードのハッシュと二段階認証のキーはDBに保存されるため、バックアップにも含まれます。バックアップはLS-13のとおり他人と共有しないでください。
+- APIをWSLで動かしWindowsのTailscaleから中継する構成を想定しています。つながらない場合は `tailscale serve status` の転送先が `http://127.0.0.1:8000` か、PCのブラウザで `http://127.0.0.1:8000/api/v1/health` が開けるかを確認してください。
 
 ### 共通UI基盤（LS-08）
 
@@ -332,7 +380,7 @@ GitHub ActionsはPRとmainへのpushで同じ静的検査、空でないAPI/UI�
 
 ## v0.1の既知の制限
 
-- 認証がないため、PCのループバック（127.0.0.1）からのみ利用できます。スマホ実機・LANからの利用、公開は認証・HTTPS・アクセス制御の後（LS-14以降）です。
+- 開発用のlocalモードは認証がなく、PCのループバック（127.0.0.1）からのみ利用できます。スマホ実機からは、LS-14のremoteモード（Tailscale＋ログイン）で利用します。一般公開（Tailscale外からのアクセス・複数ユーザー）は行いません（LS-17/18で別途判断）。
 - スマホはブラウザのエミュレーション（Chromium/WebKit）で表示を確認済みで、実機・実Safari・スクリーンリーダーでは未確認です。
 - カード支払予定、定期支払い、繰り返し予定・通知、Google同期、返金・分割・外貨の専用対応はありません。
 - 取引の削除は元に戻せません（バックアップからの復元のみ）。バックアップの自動実行・別ディスクへの転送は利用者が設定します。

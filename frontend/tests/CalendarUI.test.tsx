@@ -153,7 +153,8 @@ it('409では入力を保持し、最新を確認するまで古いversionを再
     screen.getByRole('button', { name: '破棄して最新状態から編集' }),
   )
   expect(screen.getByLabelText('件名')).toHaveValue('他の変更')
-})
+  // ~2s alone (FullCalendar in jsdom); same per-test budget as the other heavy render above.
+}, 10000)
 it('422の項目エラーを対応する入力欄へ表示する', async () => {
   const fetcher = setup([])
   fireEvent.click(screen.getByRole('button', { name: /予定を追加/ }))

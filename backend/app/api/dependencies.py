@@ -1,3 +1,4 @@
+import hmac
 from collections.abc import Iterator
 from typing import Annotated, cast
 
@@ -10,6 +11,9 @@ from app.core.config import Settings
 from app.core.errors import ApiError
 from app.db.session import create_db_engine, session_factory
 from app.models import User
+from app.services import auth
+
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
 def get_settings() -> Settings:
@@ -42,9 +46,46 @@ def get_session(engine: Annotated[Engine, Depends(get_engine)]) -> Iterator[Sess
 SessionDependency = Annotated[Session, Depends(get_session, scope="function")]
 
 
-def get_current_user(settings: SettingsDependency, session: SessionDependency) -> User:
+def remote_session(
+    request: Request, settings: Settings, session: Session
+) -> auth.ActiveSession | None:
+    """remote mode: the session for this request's cookie, bound to LOCAL_USER_ID."""
+    active = auth.authenticate(session, request.cookies.get(auth.SESSION_COOKIE))
+    if active is None or active.user_id != str(settings.local_user_id):
+        return None
+    return active
+
+
+def require_csrf(request: Request, active: auth.ActiveSession) -> None:
+    if request.method in SAFE_METHODS:
+        return
+    sent = request.headers.getlist("x-csrf-token")
+    if len(sent) != 1 or not hmac.compare_digest(sent[0].encode(), active.csrf_token.encode()):
+        raise ApiError(403)
+
+
+def remote_login(
+    request: Request, settings: SettingsDependency, session: SessionDependency
+) -> auth.ActiveSession | None:
+    """remote mode: require a live session (+CSRF on writes). Never falls back to local."""
+    if settings.access_mode != "remote":
+        return None
+    active = remote_session(request, settings, session)
+    if active is None:
+        raise ApiError(401)
+    require_csrf(request, active)
+    return active
+
+
+def get_current_user(
+    settings: SettingsDependency,
+    session: SessionDependency,
+    login: Annotated[auth.ActiveSession | None, Depends(remote_login)] = None,
+) -> User:
     if settings.local_user_id is None:
         raise ApiError(503)
+    if settings.access_mode == "remote" and login is None:
+        raise ApiError(401)  # Defensive: a direct call can never skip the remote login check.
     user = session.get(User, str(settings.local_user_id))
     if user is None:
         raise ApiError(503)

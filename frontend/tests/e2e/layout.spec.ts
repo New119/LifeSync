@@ -143,10 +143,11 @@ for (const width of [375, 768, 1440]) {
   }) => {
     await page.setViewportSize({ width, height: 800 })
     await page.goto('/')
+    // The app shell renders after the auth/session check (LS-14); then the first Tab must hit it.
+    const skip = page.getByRole('link', { name: '本文へスキップ' })
+    await expect(skip).toBeAttached()
     await page.keyboard.press('Tab')
-    await expect(
-      page.getByRole('link', { name: '本文へスキップ' }),
-    ).toBeFocused()
+    await expect(skip).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(page.getByRole('main')).toBeFocused()
     // Reach the current navigation with Tab, then activate Calendar without a mouse.

@@ -1,3 +1,4 @@
+import { apiFetch } from '../../lib/auth'
 import { DateTime } from 'luxon'
 import { isDate } from '../../lib/url-state'
 import type {
@@ -91,7 +92,7 @@ async function request(
 ): Promise<unknown> {
   let response: Response
   try {
-    response = await fetch(`/api/v1/events${path}`, init)
+    response = await apiFetch(`/api/v1/events${path}`, init)
   } catch (error) {
     if (init.signal?.aborted) throw error
     throw new CalendarApiError(0)

@@ -1,3 +1,4 @@
+import { apiFetch } from '../../lib/auth'
 import { DateTime } from 'luxon'
 import { isDate } from '../../lib/url-state'
 import type { Category } from '../../types/categories'
@@ -49,7 +50,7 @@ async function request(
 ): Promise<unknown> {
   let response: Response
   try {
-    response = await fetch(`/api/v1/${path}`, init)
+    response = await apiFetch(`/api/v1/${path}`, init)
   } catch (error) {
     if (init.signal?.aborted) throw error
     throw new TransactionApiError(0)

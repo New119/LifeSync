@@ -69,7 +69,7 @@ def test_empty_database_and_migration_reproduction(tmp_path):
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         with engine.connect() as c:
-            assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0001"
+            assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0002"
             schemas.append(
                 c.execute(
                     text(
@@ -85,6 +85,8 @@ def test_empty_database_and_migration_reproduction(tmp_path):
             "events",
             "transactions",
             "budgets",
+            "auth_credentials",
+            "auth_sessions",
             "alembic_version",
         }
         command.downgrade(config, "base")

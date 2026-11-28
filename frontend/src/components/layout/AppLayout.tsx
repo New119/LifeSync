@@ -7,6 +7,7 @@ import { Button } from '../ui/Form'
 import { Dialog } from '../ui/Dialog'
 import { Icon } from '../ui/Icon'
 import { UrlStateProvider } from './UrlStateProvider'
+import { useAuth } from '../../features/auth/AuthContext'
 
 export function AppLayout() {
   const { pathname } = useLocation()
@@ -15,6 +16,8 @@ export function AppLayout() {
   const mainRef = useRef<HTMLElement>(null)
   const initialPath = useRef(pathname)
   const menuRef = useRef<HTMLButtonElement>(null)
+  const { mode, signOut } = useAuth()
+  const [signingOut, setSigningOut] = useState(false)
   useEffect(() => {
     const title =
       destinations.find((item) =>
@@ -59,7 +62,15 @@ export function AppLayout() {
         </div>
         <div className="sidebar-note">
           <span className="local-dot" aria-hidden="true" />
-          ローカルワークスペース<p>あなたのPCで動作しています</p>
+          {mode === 'remote' ? (
+            <>
+              リモート接続<p>Tailscale経由・ログイン中</p>
+            </>
+          ) : (
+            <>
+              ローカルワークスペース<p>あなたのPCで動作しています</p>
+            </>
+          )}
         </div>
       </aside>
       <div className="workspace">
@@ -111,6 +122,18 @@ export function AppLayout() {
         <footer className="app-footer">
           <ApiStatus />
           <span>Asia/Tokyo · JPY</span>
+          {mode === 'remote' && (
+            <Button
+              className="logout-button"
+              disabled={signingOut}
+              onClick={() => {
+                setSigningOut(true)
+                void signOut().finally(() => setSigningOut(false))
+              }}
+            >
+              {signingOut ? 'ログアウト中…' : 'ログアウト'}
+            </Button>
+          )}
         </footer>
       </div>
       <Navigation mobile />

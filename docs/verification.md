@@ -502,3 +502,44 @@ frontendの変更はない。GitHub Actionsの結果はPRのChecksで確認す�
 - 実機スマホ・実Safari・スクリーンリーダー実機は未確認（v0.2a）。
 - バックアップの自動実行・別ディスクへの転送・暗号化は利用者の設定に任せる。稼働中APIの自動検出はしないため、置き換え復元の前にAPIを停止する必要がある。
 - PostgreSQLのバックアップ/移行はLS-17。
+
+## LS-14 検証記録（2026-11-28、Asia/Tokyo）
+
+Issue #14。ブランチ `feat/LS-14-auth-tailscale`、開始基準はLS-13マージ済みの `e4d82e4`（mainのCI成功を確認）。D-01・D-07・D-09のユーザー回答と設計判断は `docs/decisions.md` に記録した。
+
+### 実装の要点
+
+- `ACCESS_MODE=remote`：全データAPIでセッション必須、変更系はOrigin一致＋`X-CSRF-Token` 必須。local user bypassなし。資格情報・https の `PUBLIC_ORIGIN`・ビルド済み画面がなければ起動を拒否。OpenAPI/ドキュメント無効、CSP等のヘッダー、APIは `no-store`。bindは常に `127.0.0.1`。
+- 認証：scrypt（標準ライブラリ）＋RFC 6238 TOTP。5回失敗で15分ロック（倍増、最大24時間）。`__Host-` Cookie（HttpOnly/Secure/SameSite=Strict）、DBにはトークンのSHA-256のみ。14日無操作・30日で失効。
+- マイグレーション0002（`auth_credentials`・`auth_sessions`）。管理CLI `python -m app.auth_admin`（setup/--reset/revoke-sessions/status）。
+- フロント：ログイン画面、期限切れ時の再ログイン、remote時のログアウト。API呼び出しを `apiFetch` に集約しCSRFトークンを付与。`ACCESS_MODE=local` の動作・既存API契約は不変。新規依存なし。
+
+### 実行した検証
+
+| 検査 | 結果 |
+| --- | --- |
+| backend `ruff` / `format` / `mypy` | 成功（37ソース） |
+| backend `pytest -q` | 324件成功（認証20件を追加、既存2件の期待値をマイグレーション0002に合わせて更新） |
+| マイグレーション | 0001→0002適用、`alembic check` 差分なし、0002→0001→0002の往復 |
+| frontend lint / typecheck / build | 成功。ビルドのindex.htmlにインラインscriptなし（CSPと両立） |
+| Vitest（UTC/米国/日本） | 各160件成功（認証6件を追加）。米国時間で8回連続成功 |
+| Playwright localモード（Chromium） | 68件成功 |
+| Playwright remoteモード（自己署名HTTPS、Chromium / WebKit） | 各2件成功 |
+
+認証のテストは、RFC 6238のテストベクトル、前後1ステップの許容と再利用拒否、未ログイン時の全データAPIの401、偽造Cookie、ループバックHost経由でも401（local bypassなし）、Cookie属性、CSRFトークンなし・誤り・Originなし・他Originの403、失敗の文言が共通であること、5回失敗後の429とRetry-After・倍増・解除、14日無操作と30日上限の失効、ログアウト・資格情報再設定による失効、起動拒否（資格情報なし・PUBLIC_ORIGINなし/http・LOCAL_USER_IDなし・不正設定・画面未ビルド）、remoteのドキュメント非公開とセキュリティヘッダー、SPA配信とパス外ファイル非公開、localモードの不変、管理CLI（確認コード不一致で保存しない、--reset必須、セッション失効）を対象にした。CSRF検査とOrigin必須の判定は、意図的に外すと該当テストが失敗することを確認した。
+
+remoteモードE2Eは一時SQLiteとダミー資格情報で、未ログインの401、誤コードの汎用エラー、ログイン後のCookie属性、UIからの支出保存（CSRFトークン付きで201）、トークンなしの同一オリジンfetchと他Originのリクエストが403で保存されないこと、ログアウト後に古いCookieで401になること、390px幅でのログイン・移動・再読込・ログアウトと横スクロールなしを確認した。
+
+### 発見と対処
+
+- 既存の依存関数を直接呼ぶテストとの互換のため、remoteのログイン検証を独立した依存関数に分け、`get_current_user` へ既定値付きのサブ依存として渡した。直接呼び出しでもremoteではセッションなしを401にする。
+- 既存テストがアプリ作成後にルートを追加するため、SPA配信ルートはremoteの起動時にだけ最後に追加する。localモードではSPAルート自体が存在しない。
+- 起動時の接続確認を挟んだため、既存のキーボードE2Eが画面表示前にTabを押していた。スキップリンクの表示を待ってからTabを押すよう修正した（最初のTabでスキップリンクに移る検証は維持）。
+- テストファイルが1つ増えて並列実行の組み合わせが変わり、単体で約2秒かかる既存のCalendarUI 409テストが負荷下で5秒上限を超えた（main 6回中0回、ブランチ6回中3回、新規ファイルを除くと0回）。同じファイル内の重い描画テストと同じ個別上限10秒を設定し、検証内容は変えていない。
+- WebKit（WPE）はTLSモジュールがなくHTTPSを開けなかったため、glib-networkingを一時ディレクトリへ展開して読み込ませた（ブラウザ本体・テストは不変）。
+
+### 未実施（Issue完了に必要）
+
+- **実機スマホでの入力確認**：Tailscaleのアカウント作成・PC/スマホへの導入・HTTPS証明書の有効化・`tailscale serve` は利用者の操作が必要なため未実施。READMEの手順で実施後、端末・OS・ブラウザ・入力した操作と、`tailscale serve` 経由でAPIに届くHost・接続元アドレスを本記録へ追記する。
+- WSL上のAPIへWindowsのTailscaleから中継する構成での接続元アドレス（`127.0.0.1` か）は未確認。異なる場合は接続を403で拒否する（安全側）ため、実機確認時に必要なら設定を見直す。
+- 実Safari・実機のスクリーンリーダー、パスワードマネージャー・認証アプリの自動入力は未確認。

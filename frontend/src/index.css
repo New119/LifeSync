@@ -782,3 +782,68 @@ h3 {
       max(16px, env(safe-area-inset-left));
   }
 }
+
+/* LS-14: login (remote mode only) */
+.app-footer .logout-button {
+  min-height: 44px;
+  font-size: 14px;
+}
+.auth-loading {
+  padding: 40px 24px;
+  color: #475569;
+}
+.login-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: max(24px, env(safe-area-inset-top)) 16px
+    max(24px, env(safe-area-inset-bottom));
+  background: #f8fafc;
+}
+.login-card {
+  display: grid;
+  gap: 16px;
+  width: min(100%, 420px);
+  padding: 32px 24px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: white;
+  overflow-wrap: anywhere;
+}
+.login-card h1 {
+  font-size: 24px;
+  outline: none;
+}
+.login-brand {
+  font-weight: 700;
+  color: var(--color-primary);
+}
+.login-lead,
+.login-help {
+  color: #475569;
+  font-size: 14px;
+}
+.login-help code {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.login-notice {
+  padding: 12px;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1e3a8a;
+}
+.login-error {
+  padding: 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #991b1b;
+}
+.login-card .field input {
+  font-size: 16px; /* iOS Safari does not zoom inputs at 16px+ */
+}
+.login-card .button {
+  min-height: 44px;
+}

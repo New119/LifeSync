@@ -16,7 +16,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base, CommonColumns, UTCDateTime
+from app.db.base import Base, CommonColumns, UTCDateTime, utc_now
 
 
 def common_checks() -> tuple[CheckConstraint, ...]:
@@ -131,4 +131,42 @@ class Budget(CommonColumns, Base):
         CheckConstraint(extract("day", month_start) == 1, name="month_first_day"),
         CheckConstraint("amount_yen BETWEEN 0 AND 999999999", name="amount_range"),
         CheckConstraint(amount_yen == cast(amount_yen, BigInteger), name="amount_integer"),
+    )
+
+
+class AuthCredential(Base):
+    """One login credential per user (LS-14). Password hash and TOTP secret, never plaintext."""
+
+    __tablename__ = "auth_credentials"
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True
+    )
+    password_hash: Mapped[str] = mapped_column(String(255))
+    totp_secret: Mapped[str] = mapped_column(String(64))
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
+    failed_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now, onupdate=utc_now)
+    __table_args__ = (
+        CheckConstraint("failed_count >= 0", name="failed_count_nonnegative"),
+        CheckConstraint("length(password_hash) BETWEEN 1 AND 255", name="password_hash_length"),
+        CheckConstraint("length(totp_secret) BETWEEN 16 AND 64", name="totp_secret_length"),
+    )
+
+
+class AuthSession(Base):
+    """Server-side session. id is the SHA-256 hex of the cookie token."""
+
+    __tablename__ = "auth_sessions"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"))
+    csrf_token: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    __table_args__ = (
+        CheckConstraint("length(id) = 64", name="id_length"),
+        CheckConstraint("length(csrf_token) >= 32", name="csrf_token_length"),
+        Index("ix_auth_sessions_user_id", "user_id"),
     )

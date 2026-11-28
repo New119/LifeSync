@@ -11,12 +11,14 @@ from starlette.responses import JSONResponse
 logger = logging.getLogger(__name__)
 ERRORS = {
     400: ("bad_request", "リクエストを確認してください"),
+    401: ("unauthenticated", "ログインが必要です。パスワードと確認コードを確認してください"),
     403: ("access_denied", "アクセスが許可されていません"),
     404: ("not_found", "対象が見つかりません"),
     405: ("method_not_allowed", "この操作は許可されていません"),
     409: ("conflict", "データが競合しています。再取得してください"),
     415: ("unsupported_media_type", "Content-Typeにapplication/jsonを指定してください"),
     422: ("validation_error", "入力内容を確認してください"),
+    429: ("too_many_attempts", "試行回数が上限に達しました。しばらく待って再試行してください"),
     500: ("internal_error", "処理に失敗しました"),
     503: ("service_unavailable", "現在利用できません。設定・初期化状態を確認してください"),
 }
@@ -39,8 +41,9 @@ class ErrorResponse(BaseModel):
 
 
 class ApiError(Exception):
-    def __init__(self, status_code: int) -> None:
+    def __init__(self, status_code: int, headers: dict[str, str] | None = None) -> None:
         self.status_code = status_code
+        self.headers = headers or {}
 
 
 def error_response(
@@ -64,7 +67,9 @@ def error_response(
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError) -> JSONResponse:
-        return error_response(request, exc.status_code)
+        response = error_response(request, exc.status_code)
+        response.headers.update(exc.headers)
+        return response
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> JSONResponse:

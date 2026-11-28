@@ -1,3 +1,4 @@
+import { apiFetch } from '../../lib/auth'
 import { DateTime } from 'luxon'
 import { isMonth } from '../../lib/url-state'
 import { isRecord, isUuid } from '../transactions/transactionApi'
@@ -41,7 +42,7 @@ async function request(
 ): Promise<unknown> {
   let response: Response
   try {
-    response = await fetch(`/api/v1/${path}`, init)
+    response = await apiFetch(`/api/v1/${path}`, init)
   } catch (failure) {
     if (init.signal?.aborted) throw failure
     throw new MonthlyApiError(0)

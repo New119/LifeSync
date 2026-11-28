@@ -503,6 +503,12 @@ test('実409の更新・削除で入力を保持し、最新状態から再編�
     .filter({ hasText: '競合検査' })
     .getByRole('button', { name: '削除', exact: true })
     .click()
+  // Wait until the delete dialog has loaded version 3; otherwise a slow load can read version 4.
+  const confirmDelete = page.getByRole('button', {
+    name: '収支の削除を確定',
+    exact: true,
+  })
+  await expect(confirmDelete).toBeEnabled()
   expect(
     (
       await request.patch(`/api/v1/transactions/${row.id}`, {
@@ -510,9 +516,7 @@ test('実409の更新・削除で入力を保持し、最新状態から再編�
       })
     ).status(),
   ).toBe(200)
-  await page
-    .getByRole('button', { name: '収支の削除を確定', exact: true })
-    .click()
+  await confirmDelete.click()
   await expect(page.getByText(/別の操作で収支が変更/)).toBeVisible()
   await page
     .getByRole('button', { name: '収支の最新状態を再取得', exact: true })

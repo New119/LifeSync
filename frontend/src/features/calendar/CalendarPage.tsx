@@ -30,6 +30,9 @@ import {
 import { toCalendarEvent } from './eventAdapter'
 import { EventDialog, type EventSession } from './EventDialog'
 import { CalendarRenderBoundary } from './CalendarRenderBoundary'
+import { DayMoneyBadge, EventDayMoney, SelectedDayMoney } from './CalendarMoney'
+import { useCalendarMoney } from './useCalendarMoney'
+import { dayMoneyLabel } from './moneyByDate'
 import './calendar.css'
 
 const CalendarView = lazy(() => import('./CalendarView'))
@@ -75,6 +78,7 @@ export function CalendarPage() {
     items: [],
   })
   const [session, setSession] = useState<EventSession | null>(null)
+  const money = useCalendarMoney(range, revision)
   const key = range
     ? `${range.from}/${range.to}/${revision}/${dataRevision}`
     : ''
@@ -287,7 +291,7 @@ export function CalendarPage() {
                     aria-label={
                       allDayRow
                         ? `${value}の終日予定を追加`
-                        : `${value}を選択${current.status === 'success' ? `、予定${count}件` : ''}`
+                        : `${value}を選択${current.status === 'success' ? `、予定${count}件` : ''}${dayMoneyLabel(money.status, money.data, value)}`
                     }
                     aria-pressed={value === date}
                     onClick={(e) => {
@@ -299,6 +303,11 @@ export function CalendarPage() {
                     {mobile && !allDayRow && count > 0 && (
                       <span className="calendar-day-count">{count}件</span>
                     )}
+                    <DayMoneyBadge
+                      money={money}
+                      date={value}
+                      compact={mobile}
+                    />
                   </button>
                 )
               }}
@@ -357,6 +366,7 @@ export function CalendarPage() {
             </button>
           )
         })}
+        <SelectedDayMoney money={money} date={date} events={current.items} />
         {mobile && (
           <Button
             ref={addButton}
@@ -375,6 +385,9 @@ export function CalendarPage() {
           onClose={() => setSession(null)}
           onChanged={refresh}
           returnFocusRef={addButton}
+          renderDetailExtra={(event) => (
+            <EventDayMoney money={money} event={event} />
+          )}
         />
       )}
     </div>

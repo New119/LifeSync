@@ -19,6 +19,8 @@ export interface EventSession {
   id?: string
   date: string
   time?: string
+  /** An all-day slot was chosen (time grid's all-day row). */
+  allDay?: boolean
 }
 export function EventDialog({
   session,
@@ -173,6 +175,7 @@ export function EventDialog({
           id={formId}
           date={session.date}
           time={session.time}
+          allDay={session.allDay}
           event={record ?? undefined}
           onDirty={setDirty}
           onBusy={setBusy}

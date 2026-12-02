@@ -1,4 +1,8 @@
 import base64
+import threading
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
@@ -7,7 +11,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
+from sqlalchemy import Engine, event, func, select
 from sqlalchemy.orm import Session
 
 from app import auth_admin
@@ -403,6 +407,114 @@ def test_local_mode_keeps_unauthenticated_loopback_behavior(database):
         assert "content-security-policy" not in response.headers
         assert client.get("/calendar").status_code == 404  # Vite serves the UI locally
         assert client.get("https://pc.example-tailnet.ts.net/api/v1/me").status_code == 400
+
+
+# --- concurrency (LS-20) ---------------------------------------------------------------------
+
+
+@contextmanager
+def held_after_read(table: str, parties: int) -> Iterator[None]:
+    """Pause each connection right after it reads `table`, so all of them hold SQLite
+    read locks at the same time before any of them writes (the parallel page-load race)."""
+    barrier = threading.Barrier(parties, timeout=2)
+
+    def wait_for_peers(_conn, _cursor, statement, _params, _context, _many) -> None:
+        if statement.lstrip().upper().startswith("SELECT") and f"FROM {table}" in statement:
+            try:
+                barrier.wait()
+            except threading.BrokenBarrierError:
+                pass
+
+    event.listen(Engine, "after_cursor_execute", wait_for_peers)
+    try:
+        yield
+    finally:
+        event.remove(Engine, "after_cursor_execute", wait_for_peers)
+
+
+def run_parallel(calls):
+    with ThreadPoolExecutor(max_workers=len(calls)) as pool:
+        futures = [pool.submit(call) for call in calls]
+        return [future.result() for future in futures]
+
+
+def test_parallel_requests_touching_one_session_do_not_fail(remote):
+    """Parallel GETs after TOUCH_INTERVAL must all pass auth, not 503 (SQLITE_BUSY)."""
+    client, engine, now = remote
+    assert login(client, now).status_code == 204
+    paths = [
+        "/api/v1/me",
+        "/api/v1/categories",
+        "/api/v1/transactions?month=2026-11",
+        "/api/v1/budgets/2026-11",
+        "/api/v1/events?from=2026-11-01&to=2026-12-01",
+    ]
+    for _ in range(3):
+        now.advance(minutes=2)  # Past TOUCH_INTERVAL: every request wants to touch.
+        with held_after_read("auth_sessions", len(paths)):
+            responses = run_parallel([lambda path=path: client.get(path) for path in paths])
+        assert [r.status_code for r in responses] == [200] * len(paths)
+        with Session(engine) as s:
+            row = s.scalars(select(AuthSession)).one()
+            assert row.last_seen_at.replace(tzinfo=UTC) == now.now
+
+
+def test_parallel_requests_on_expired_session_are_401_not_503(remote):
+    client, engine, now = remote
+    assert login(client, now).status_code == 204
+    now.advance(days=14)
+    with held_after_read("auth_sessions", 3):
+        responses = run_parallel([lambda: client.get("/api/v1/me")] * 3)
+    assert [r.status_code for r in responses] == [401] * 3
+    with Session(engine) as s:
+        assert s.scalar(select(func.count()).select_from(AuthSession)) == 0
+
+
+def test_touch_failure_keeps_request_authenticated(database, monkeypatch):
+    """touch is best effort: a busy database must not turn a valid session into an error,
+    and the idle timeout keeps counting from the last successful touch."""
+    url, engine = database
+    now = Clock()
+    monkeypatch.setattr(clock, "now_utc", now)
+    with Session(engine) as s:
+        auth.set_credentials(s, OWNER, PASSWORD, SECRET)
+        token = auth.login(s, OWNER, PASSWORD, now.code())
+    impatient = create_db_engine(url)
+
+    @event.listens_for(impatient, "connect")
+    def short_busy_timeout(connection, _record) -> None:
+        connection.autocommit = True
+        connection.execute("PRAGMA busy_timeout=50")
+        connection.autocommit = False
+
+    now.advance(minutes=2)
+    blocker = engine.raw_connection()
+    try:
+        blocker.execute("DELETE FROM auth_sessions WHERE id = 'none'")  # Hold the write lock.
+        with Session(impatient) as s:
+            active = auth.authenticate(s, token)
+        assert active is not None and active.user_id == str(OWNER)
+    finally:
+        blocker.rollback()
+        blocker.close()
+        impatient.dispose()
+    with Session(engine) as s:
+        row = s.get(AuthSession, auth.token_id(token))
+        assert row is not None and row.last_seen_at.replace(tzinfo=UTC) == START
+    now.advance(days=14, minutes=-2)
+    with Session(engine) as s:
+        assert auth.authenticate(s, token) is None
+
+
+def test_parallel_failed_logins_are_all_counted(remote):
+    """Login attempts serialize on the credential row: none is lost to SQLITE_BUSY."""
+    client, engine, now = remote
+    with held_after_read("auth_credentials", 3):
+        responses = run_parallel([lambda: login(client, now, password="wrong password!!")] * 3)
+    assert [r.status_code for r in responses] == [401] * 3
+    with Session(engine) as s:
+        credential = s.get(AuthCredential, str(OWNER))
+        assert credential is not None and credential.failed_count == 3
 
 
 # --- admin CLI -------------------------------------------------------------------------------

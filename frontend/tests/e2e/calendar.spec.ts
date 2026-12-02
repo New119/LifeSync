@@ -58,6 +58,13 @@ for (const width of [320, 360, 375, 390, 768, 1024, 1440]) {
     const dialog = page.getByRole('dialog', { name: '予定を追加' })
     const title = `表示確認 ${width}px`
     await dialog.getByLabel('件名').fill(title)
+    // New events default to a timed 9:00-10:00 slot.
+    await expect(
+      dialog.getByRole('radio', { name: '時間指定', exact: true }),
+    ).toBeChecked()
+    await expect(dialog.getByLabel('開始時刻')).toHaveValue('09:00:00.000')
+    await dialog.getByRole('radio', { name: '終日', exact: true }).check()
+    await expect(dialog.getByLabel('開始時刻')).toHaveCount(0)
     await dialog.getByLabel('メモ').fill('テスト用の予定です。')
     expect(
       await dialog.evaluate(
@@ -87,7 +94,7 @@ for (const width of [320, 360, 375, 390, 768, 1024, 1440]) {
     await detail.getByRole('button', { name: '編集', exact: true }).click()
     const editor = page.getByRole('dialog', { name: '予定を編集' })
     await editor.getByLabel('件名').fill(`${title} 更新`)
-    await editor.getByLabel('終日予定').uncheck()
+    await editor.getByRole('radio', { name: '時間指定', exact: true }).check()
     await editor.getByLabel('開始時刻').fill('00:00')
     await editor.getByLabel('終了時刻').fill('01:00')
     await editor.getByRole('button', { name: '保存', exact: true }).click()
@@ -175,7 +182,9 @@ for (const timezoneId of ['UTC', 'America/Los_Angeles']) {
       await page.goto('/calendar?date=2026-11-01&view=month')
       await page.getByRole('button', { name: /予定を追加/ }).click()
       await page.getByLabel('件名').fill('日本時間の午前0時')
-      await page.getByLabel('終日予定').uncheck()
+      await expect(
+        page.getByRole('radio', { name: '時間指定', exact: true }),
+      ).toBeChecked()
       await page.getByLabel('開始時刻').fill('00:00')
       await page.getByLabel('終了時刻').fill('01:00')
       const created = page.waitForResponse(
@@ -479,4 +488,119 @@ test('描画モジュールの読込失敗でも共通ナビを保ち、再読�
   await expect(page.getByLabel('選択日', { exact: true })).toHaveValue(
     '2026-11-22',
   )
+})
+
+test('1440pxの日表示で時間枠から時刻付き、終日行から終日の新規作成を開く', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/calendar?date=2026-11-24&view=day')
+  await expect(page.locator('.fc-timeGridDay-view')).toBeVisible()
+  await page.locator('.fc-timegrid-slot-lane[data-time="13:00:00"]').click()
+  const dialog = page.getByRole('dialog', { name: '予定を追加' })
+  await expect(
+    dialog.getByRole('radio', { name: '時間指定', exact: true }),
+  ).toBeChecked()
+  await expect(dialog.getByLabel('開始時刻')).toHaveValue('13:00:00')
+  await expect(dialog.getByLabel('終了時刻')).toHaveValue('14:00:00')
+  await dialog.getByLabel('件名').fill('PC時間枠の予定')
+  await page.screenshot({ path: testInfo.outputPath('pc-timed-form.png') })
+  const created = page.waitForResponse(
+    (r) =>
+      r.url().endsWith('/api/v1/events') && r.request().method() === 'POST',
+  )
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  const row = await (await created).json()
+  cleanupIds.push(row.id)
+  expect(row).toMatchObject({
+    all_day: false,
+    start_at: '2026-11-24T04:00:00Z',
+    end_at: '2026-11-24T05:00:00Z',
+  })
+  await expect(dialog).not.toBeVisible()
+  await expect(
+    page
+      .locator('.fc-timegrid-event')
+      .getByRole('button', { name: /PC時間枠の予定/ }),
+  ).toBeVisible()
+  await expect(
+    page
+      .getByRole('region', { name: '選択日の予定' })
+      .getByRole('button', { name: /PC時間枠の予定/ }),
+  ).toContainText('13:00〜14:00')
+  await page
+    .getByRole('button', { name: '2026-11-24の終日予定を追加', exact: true })
+    .click()
+  await expect(
+    dialog.getByRole('radio', { name: '終日', exact: true }),
+  ).toBeChecked()
+  await expect(dialog.getByLabel('開始時刻')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.screenshot({
+    path: testInfo.outputPath('pc-day-view.png'),
+    fullPage: true,
+  })
+})
+
+test('390pxは月／日を切替え、日表示の時間枠から時刻付き予定を作り一覧に時刻を出す', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/calendar?date=2026-11-25&view=month')
+  const select = page.getByLabel('表示')
+  await expect(select.locator('option')).toHaveText(['月', '日'])
+  await page.getByRole('button', { name: /^2026-11-26を選択/ }).click()
+  await expect(page.getByLabel('選択日', { exact: true })).toHaveValue(
+    '2026-11-26',
+  )
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await select.selectOption('day')
+  await expect(page).toHaveURL(/view=day/)
+  await expect(page.locator('.fc-timeGridDay-view')).toBeVisible()
+  await page.locator('.fc-timegrid-slot-lane[data-time="14:00:00"]').click()
+  const dialog = page.getByRole('dialog', { name: '予定を追加' })
+  await expect(
+    dialog.getByRole('radio', { name: '時間指定', exact: true }),
+  ).toBeChecked()
+  await expect(dialog.getByLabel('開始日')).toHaveValue('2026-11-26')
+  await expect(dialog.getByLabel('開始時刻')).toHaveValue('14:00:00')
+  await dialog.getByLabel('件名').fill('スマホ時間枠の予定')
+  expect(
+    await dialog.evaluate((element) => element.scrollWidth <= innerWidth),
+  ).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath('mobile-timed-form.png') })
+  const created = page.waitForResponse(
+    (r) =>
+      r.url().endsWith('/api/v1/events') && r.request().method() === 'POST',
+  )
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  const row = await (await created).json()
+  cleanupIds.push(row.id)
+  expect(row.start_at).toBe('2026-11-26T05:00:00Z')
+  await expect(dialog).not.toBeVisible()
+  await expect(
+    page
+      .locator('.fc-timegrid-event')
+      .getByRole('button', { name: /スマホ時間枠の予定/ }),
+  ).toBeVisible()
+  const item = page
+    .getByRole('region', { name: '選択日の予定' })
+    .getByRole('button', { name: /スマホ時間枠の予定/ })
+  await expect(item).toContainText('14:00〜15:00')
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true)
+  await page.screenshot({
+    path: testInfo.outputPath('mobile-day-view.png'),
+    fullPage: true,
+  })
+  await select.selectOption('month')
+  await expect(page.locator('.fc-dayGridMonth-view')).toBeVisible()
+  await expect(item).toContainText('14:00〜15:00')
+  await page.screenshot({
+    path: testInfo.outputPath('mobile-month-list.png'),
+    fullPage: true,
+  })
 })

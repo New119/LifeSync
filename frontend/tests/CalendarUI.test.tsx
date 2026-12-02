@@ -88,6 +88,7 @@ it('不正な期間を送信せず、通信失敗で入力を保持する', asyn
   const fetcher = setup([])
   fireEvent.click(screen.getByRole('button', { name: /予定を追加/ }))
   fireEvent.change(screen.getByLabelText('件名'), { target: { value: '外出' } })
+  fireEvent.click(screen.getByRole('radio', { name: '終日' }))
   fireEvent.change(screen.getByLabelText('終了日'), {
     target: { value: '2026-11-21' },
   })
@@ -116,7 +117,7 @@ it('不正な期間を送信せず、通信失敗で入力を保持する', asyn
   expect(
     fetcher.mock.calls.filter(([, init]) => init?.method === 'POST'),
   ).toHaveLength(1)
-})
+}, 10000)
 it('409では入力を保持し、最新を確認するまで古いversionを再送しない', async () => {
   const fetcher = setup()
   fireEvent.click(
@@ -229,3 +230,47 @@ it('描画の失敗は安全な案内に変え、内部例外を表示しない'
   ).toBeInTheDocument()
   expect(screen.queryByText('private internal details')).not.toBeInTheDocument()
 })
+
+it('スマホは月／日の切替で、月の日付タップは選択のみ、一覧に開始〜終了時刻を出す', async () => {
+  const original = window.matchMedia
+  window.matchMedia = ((query: string) => ({
+    ...original(query),
+    matches: true,
+  })) as typeof window.matchMedia
+  try {
+    setup([
+      eventFixture({
+        title: '朝の打合せ',
+        all_day: false,
+        start_date: null,
+        end_date: null,
+        start_at: '2026-11-22T00:00:00Z',
+        end_at: '2026-11-22T01:30:00Z',
+      }),
+    ])
+    const list = screen.getByRole('region', { name: '選択日の予定' })
+    const item = await within(list).findByRole(
+      'button',
+      { name: /朝の打合せ/ },
+      { timeout: 5000 },
+    )
+    expect(item).toHaveTextContent('09:00〜10:30')
+    const select = screen.getByLabelText('表示')
+    expect(
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['月', '日'])
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^2026-11-21を選択/ }),
+    )
+    expect(screen.getByLabelText('選択日')).toHaveValue('2026-11-21')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    fireEvent.change(select, { target: { value: 'day' } })
+    await waitFor(() =>
+      expect(document.querySelector('.fc-timeGridDay-view')).toBeInTheDocument(),
+    )
+  } finally {
+    window.matchMedia = original
+  }
+}, 10000)

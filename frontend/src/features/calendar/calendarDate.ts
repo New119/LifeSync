@@ -33,6 +33,22 @@ export function eventPeriod(event: EventResponse) {
     DateTime.fromISO(s, { zone: ZONE }).toFormat('yyyy/MM/dd HH:mm')
   return `${format(event.start_at!)} 〜 ${format(event.end_at!)}（日本時間）`
 }
+/** Start/end clock times shown in a day's list; other days get a date prefix. */
+export function eventTimeLabel(event: EventResponse, date: string) {
+  if (event.all_day) return null
+  const format = (value: string) => {
+    const instant = DateTime.fromISO(value, { zone: ZONE })
+    return instant.toISODate() === date
+      ? instant.toFormat('HH:mm')
+      : instant.toFormat('M/d HH:mm')
+  }
+  return { start: format(event.start_at!), end: format(event.end_at!) }
+}
+/** The next full hour in Tokyo (14:23 → 15:00, 23:xx → next day 00:00). */
+export function nextHourSlot(now: DateTime<boolean> = DateTime.now()) {
+  const start = now.setZone(ZONE).startOf('hour').plus({ hours: 1 })
+  return { date: start.toISODate()!, time: start.toFormat('HH:mm:ss') }
+}
 export interface EventValues {
   title: string
   allDay: boolean
@@ -46,6 +62,7 @@ export function initialValues(
   date: string,
   event?: EventResponse,
   time?: string,
+  allDay = false,
 ): EventValues {
   const start = event?.start_at
     ? DateTime.fromISO(event.start_at, { zone: ZONE })
@@ -57,7 +74,8 @@ export function initialValues(
     : start.plus({ hours: 1 })
   return {
     title: event?.title ?? '',
-    allDay: event?.all_day ?? !time,
+    // New events default to a timed 9:00–10:00 slot unless an all-day slot was chosen.
+    allDay: event?.all_day ?? (allDay && !time),
     startDate: event?.start_date ?? start.toISODate()!,
     endDate: event?.end_date ? addDays(event.end_date, -1) : end.toISODate()!,
     startTime: time ?? start.toFormat('HH:mm:ss.SSS'),

@@ -58,9 +58,12 @@ for (const width of [360, 390, 768, 1440]) {
     await expect(cell).toBeVisible()
     await expect(cell).toContainText('+¥8,000')
     await expect(cell).toContainText('−¥1,200')
-    await expect(
-      page.getByRole('button', { name: /^2016-03-10を選択.*収支の記録なし/ }),
-    ).toContainText('±¥0')
+    const zero = page.getByRole('button', {
+      name: /^2016-03-10を選択.*収支の記録なし（0円）/,
+    })
+    await expect(zero).toBeVisible()
+    await expect(zero).not.toContainText('¥')
+    await expect(zero.locator('.day-money')).toHaveCount(0)
     const panel = page.getByRole('region', { name: '選択日の収支' })
     await expect(panel).toContainText('2件')
     // The cell text stays inside its column (no horizontal page scroll).

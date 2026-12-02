@@ -76,7 +76,9 @@ it('日付セルに収入・支出を符号付きで表示し、0円と区別す
   const zero = screen.getByRole('button', {
     name: /^2026-11-21を選択.*収支の記録なし（0円）/,
   })
-  expect(zero).toHaveTextContent('±¥0')
+  expect(zero).not.toHaveTextContent('¥')
+  expect(zero).not.toHaveTextContent('未取得')
+  expect(zero.querySelector('.day-money')).toBeNull()
 }, 15000)
 
 it('選択日の収支を予定と並べて表示し、取引の保存で再取得する', async () => {

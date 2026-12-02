@@ -43,12 +43,9 @@ export function DayMoneyBadge({
     )
   const value = dayMoney(money.data, date)
   const format = compact ? compactYen : yenText
-  if (!value.items.length)
-    return (
-      <span className="day-money day-money-zero" aria-hidden="true">
-        ±¥0
-      </span>
-    )
+  // No record: blank cell (user decision). The aria-label still says
+  // 「収支の記録なし（0円）」, unlike the visible 「未取得」 on failure.
+  if (!value.items.length) return null
   return (
     <span className="day-money" aria-hidden="true">
       {value.income_yen > 0 && (

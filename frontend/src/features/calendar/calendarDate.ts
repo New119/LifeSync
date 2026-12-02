@@ -44,6 +44,11 @@ export function eventTimeLabel(event: EventResponse, date: string) {
   }
   return { start: format(event.start_at!), end: format(event.end_at!) }
 }
+/** The next full hour in Tokyo (14:23 → 15:00, 23:xx → next day 00:00). */
+export function nextHourSlot(now: DateTime<boolean> = DateTime.now()) {
+  const start = now.setZone(ZONE).startOf('hour').plus({ hours: 1 })
+  return { date: start.toISODate()!, time: start.toFormat('HH:mm:ss') }
+}
 export interface EventValues {
   title: string
   allDay: boolean

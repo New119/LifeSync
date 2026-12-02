@@ -279,9 +279,16 @@ test('過去月のホームから今日の予定を追加し、直近予定を�
   await trigger.click()
   const dialog = page.getByRole('dialog', { name: '予定を追加', exact: true })
   await expect(dialog.getByLabel('開始日', { exact: true })).toHaveValue(today)
-  // New events default to 9:00-10:00, which may already be past; use all-day
-  // so the event stays within the upcoming seven days at any test time.
-  await dialog.getByRole('radio', { name: '終日', exact: true }).check()
+  // Home starts new events at the next full hour (the fixed clock is 12:00 JST).
+  await expect(
+    dialog.getByRole('radio', { name: '時間指定', exact: true }),
+  ).toBeChecked()
+  await expect(dialog.getByLabel('開始時刻', { exact: true })).toHaveValue(
+    '13:00:00',
+  )
+  await expect(dialog.getByLabel('終了時刻', { exact: true })).toHaveValue(
+    '14:00:00',
+  )
   await dialog
     .getByLabel('件名', { exact: true })
     .fill('ホームから追加した予定')

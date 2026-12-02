@@ -1,3 +1,4 @@
+import { DateTime } from 'luxon'
 import { expect, it } from 'vitest'
 import { eventFixture } from './fixtures/events'
 import {
@@ -7,6 +8,7 @@ import {
   eventPatch,
   eventTimeLabel,
   initialValues,
+  nextHourSlot,
   toEventInput,
   validateValues,
 } from '../src/features/calendar/calendarDate'
@@ -179,5 +181,22 @@ it('選択日一覧の時刻表示は日本時間で、別日の端には日付�
   expect(eventTimeLabel(overnight, '2026-10-31')).toEqual({
     start: '23:00',
     end: '11/1 01:00',
+  })
+})
+it.each([
+  ['2026-11-14T05:23:00Z', '2026-11-14', '15:00:00'],
+  ['2026-11-14T05:00:00Z', '2026-11-14', '15:00:00'],
+  ['2026-11-14T14:59:59Z', '2026-11-15', '00:00:00'],
+  ['2026-12-31T14:30:00Z', '2027-01-01', '00:00:00'],
+])('ホームからの新規は次の正時（日本時間） %s', (now, date, time) => {
+  const slot = nextHourSlot(DateTime.fromISO(now))
+  expect(slot).toEqual({ date, time })
+  // 23:xx starts the next day at 0:00 and ends at 1:00 the same day.
+  expect(initialValues(slot.date, undefined, slot.time)).toMatchObject({
+    allDay: false,
+    startDate: date,
+    endDate: date,
+    startTime: time,
+    endTime: time === '00:00:00' ? '01:00:00' : '16:00:00',
   })
 })

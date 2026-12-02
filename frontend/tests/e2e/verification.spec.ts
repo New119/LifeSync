@@ -304,16 +304,10 @@ for (const width of [375, 1440]) {
     await page.keyboard.press('Enter')
     await expect(page.getByLabel('件名', { exact: true })).toBeFocused()
     await page.keyboard.insertText('LS12キーボード予定')
-    // The kind radios are one tab stop; arrow keys switch from the timed
-    // default to all-day so the event stays in the upcoming list all day.
-    await reach(
-      page,
-      page.getByRole('radio', { name: '時間指定', exact: true }),
+    // Home starts at the next full hour (fixed clock 12:00 JST → 13:00).
+    await expect(page.getByLabel('開始時刻', { exact: true })).toHaveValue(
+      '13:00:00',
     )
-    await page.keyboard.press('ArrowRight')
-    await expect(
-      page.getByRole('radio', { name: '終日', exact: true }),
-    ).toBeChecked()
     const created = page.waitForResponse(
       (r) =>
         r.request().method() === 'POST' && r.url().endsWith('/api/v1/events'),

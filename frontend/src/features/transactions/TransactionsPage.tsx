@@ -3,6 +3,7 @@ import { PageHeader } from '../../components/layout/PageHeader'
 import { Button, InputField, SelectField } from '../../components/ui/Form'
 import { isMonth } from '../../lib/url-state'
 import { getEvent } from '../calendar/calendarApi'
+import { BudgetPanel } from '../dashboard/BudgetPanel'
 import { EventPicker } from './EventPicker'
 import {
   listCategories,
@@ -149,6 +150,11 @@ export function TransactionsPage() {
             />
           </>
         }
+      />
+      <BudgetPanel
+        compact
+        month={filters.month}
+        note="種別・カテゴリ・予定の絞り込みに関係なく、対象月全体の支出で計算します。"
       />
       <section className="transaction-totals" aria-label="絞り込み結果の合計">
         <div>

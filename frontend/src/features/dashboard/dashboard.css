@@ -208,3 +208,37 @@
     flex-wrap: wrap;
   }
 }
+/* LS-22: budget panel on /transactions. Keep it short above the list. */
+.budget-panel-compact h2 {
+  margin-bottom: 4px;
+}
+.budget-panel-compact .budget-panel-note {
+  margin-bottom: 0;
+}
+.budget-panel-compact .budget-status dl {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+.budget-panel-compact .budget-status dd {
+  font-size: 20px;
+}
+.budget-panel-compact .budget-status progress {
+  margin-bottom: 12px;
+}
+.budget-panel-compact .budget-overage {
+  margin: 8px 0;
+}
+.budget-panel-compact .budget-actions {
+  margin-top: 12px;
+}
+@media (max-width: 1023px) {
+  .budget-panel-compact .budget-status dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 767px) {
+  .budget-panel-compact .budget-status dd {
+    font-size: 18px;
+  }
+}

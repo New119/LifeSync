@@ -5,6 +5,7 @@ import {
   dateOf,
   eventOverlapsDate,
   eventPatch,
+  eventTimeLabel,
   initialValues,
   toEventInput,
   validateValues,
@@ -128,5 +129,55 @@ it('終日・時刻付きの切替は期間4列をまとめて送る', () => {
     end_date: null,
     start_at: '2026-11-22T09:00:00+09:00',
     end_at: '2026-11-22T10:00:00+09:00',
+  })
+})
+it('新規予定の初期値は時間指定9:00〜10:00、終日行の指定時だけ終日', () => {
+  expect(initialValues('2026-11-22')).toMatchObject({
+    allDay: false,
+    startDate: '2026-11-22',
+    endDate: '2026-11-22',
+    startTime: '09:00:00.000',
+    endTime: '10:00:00.000',
+  })
+  expect(toEventInput({ ...initialValues('2026-11-22'), title: 'a' })).toEqual({
+    title: 'a',
+    note: '',
+    all_day: false,
+    start_at: '2026-11-22T09:00:00+09:00',
+    end_at: '2026-11-22T10:00:00+09:00',
+    start_date: null,
+    end_date: null,
+  })
+  expect(initialValues('2026-11-22', undefined, undefined, true).allDay).toBe(
+    true,
+  )
+  expect(initialValues('2026-11-22', undefined, '23:30:00')).toMatchObject({
+    allDay: false,
+    startTime: '23:30:00',
+    endDate: '2026-11-23',
+    endTime: '00:30:00',
+  })
+  // Existing events keep their own kind.
+  expect(initialValues('', eventFixture(), undefined, false).allDay).toBe(true)
+  expect(initialValues('', timed, undefined, true).allDay).toBe(false)
+})
+it('選択日一覧の時刻表示は日本時間で、別日の端には日付を付ける', () => {
+  expect(eventTimeLabel(eventFixture(), '2026-11-22')).toBeNull()
+  expect(eventTimeLabel(timed, '2026-11-01')).toEqual({
+    start: '00:00',
+    end: '01:00',
+  })
+  const overnight = {
+    ...timed,
+    start_at: '2026-10-31T14:00:00Z',
+    end_at: '2026-10-31T16:00:00Z',
+  }
+  expect(eventTimeLabel(overnight, '2026-11-01')).toEqual({
+    start: '10/31 23:00',
+    end: '01:00',
+  })
+  expect(eventTimeLabel(overnight, '2026-10-31')).toEqual({
+    start: '23:00',
+    end: '11/1 01:00',
   })
 })

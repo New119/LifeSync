@@ -20,10 +20,19 @@ import {
 } from '../../lib/url-state'
 import type { EventResponse } from '../../types/events'
 import { apiMessage, listEvents } from './calendarApi'
-import { dateOf, day, eventOverlapsDate, eventPeriod } from './calendarDate'
+import {
+  dateOf,
+  day,
+  eventOverlapsDate,
+  eventPeriod,
+  eventTimeLabel,
+} from './calendarDate'
 import { toCalendarEvent } from './eventAdapter'
 import { EventDialog, type EventSession } from './EventDialog'
 import { CalendarRenderBoundary } from './CalendarRenderBoundary'
+import { DayMoneyBadge, EventDayMoney, SelectedDayMoney } from './CalendarMoney'
+import { useCalendarMoney } from './useCalendarMoney'
+import { dayMoneyLabel } from './moneyByDate'
 import './calendar.css'
 
 const CalendarView = lazy(() => import('./CalendarView'))
@@ -57,7 +66,8 @@ export function CalendarPage() {
     subscribe,
     () => window.matchMedia(mobileQuery).matches,
   )
-  const effectiveView = mobile ? 'month' : view
+  // Phones offer month and day; a week URL is kept but rendered as month.
+  const effectiveView = mobile && view === 'week' ? 'month' : view
   const calendar = useRef<FullCalendar>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const [range, setRange] = useState<Range | null>(null)
@@ -68,6 +78,7 @@ export function CalendarPage() {
     items: [],
   })
   const [session, setSession] = useState<EventSession | null>(null)
+  const money = useCalendarMoney(range, revision)
   const key = range
     ? `${range.from}/${range.to}/${revision}/${dataRevision}`
     : ''
@@ -133,10 +144,15 @@ export function CalendarPage() {
         : next,
     )
   }
-  function choose(value: string, time?: string) {
+  const timeGrid = effectiveView !== 'month'
+  function choose(value: string, slotView: string, time?: string) {
     if (!isDate(value)) return
     update({ date: value })
-    if (!mobile) setSession({ date: value, time })
+    // Phone month cells only select the date; PC cells and phone day slots
+    // open a new event. Only the all-day row of a time grid opens all-day.
+    const inTimeGrid = slotView !== viewNames.month
+    if (!mobile || inTimeGrid)
+      setSession({ date: value, time, allDay: inTimeGrid && !time })
   }
   function move(amount: number) {
     const next =
@@ -195,19 +211,15 @@ export function CalendarPage() {
               value={date}
               onChange={(e) => update({ date: e.target.value })}
             />
-            {!mobile && (
-              <SelectField
-                label="表示"
-                value={view}
-                onChange={(e) =>
-                  update({ view: e.target.value as CalendarView })
-                }
-              >
-                <option value="month">月</option>
-                <option value="week">週</option>
-                <option value="day">日</option>
-              </SelectField>
-            )}
+            <SelectField
+              label="表示"
+              value={effectiveView}
+              onChange={(e) => update({ view: e.target.value as CalendarView })}
+            >
+              <option value="month">月</option>
+              {!mobile && <option value="week">週</option>}
+              <option value="day">日</option>
+            </SelectField>
           </div>
         }
       />
@@ -239,10 +251,10 @@ export function CalendarPage() {
               datesSet={datesSet}
               events={events}
               editable={false}
-              height={effectiveView === 'month' ? 'auto' : 640}
+              height={effectiveView === 'month' ? 'auto' : mobile ? 560 : 640}
               fixedWeekCount={false}
               dayMaxEvents={mobile ? false : 3}
-              eventDisplay={mobile ? 'none' : 'auto'}
+              eventDisplay={mobile && !timeGrid ? 'none' : 'auto'}
               eventTimeFormat={{
                 hour: '2-digit',
                 minute: '2-digit',
@@ -257,6 +269,7 @@ export function CalendarPage() {
               dateClick={(info) =>
                 choose(
                   info.dateStr.slice(0, 10),
+                  info.view.type,
                   info.allDay
                     ? undefined
                     : day(info.dateStr).toFormat('HH:mm:ss'),
@@ -267,6 +280,7 @@ export function CalendarPage() {
               }
               dayCellContent={(info) => {
                 const value = dateOf(info.date),
+                  allDayRow = info.view.type !== viewNames.month,
                   count = current.items.filter((event) =>
                     eventOverlapsDate(event, value),
                   ).length
@@ -274,17 +288,26 @@ export function CalendarPage() {
                   <button
                     type="button"
                     className="calendar-day"
-                    aria-label={`${value}を選択${current.status === 'success' ? `、予定${count}件` : ''}`}
+                    aria-label={
+                      allDayRow
+                        ? `${value}の終日予定を追加`
+                        : `${value}を選択${current.status === 'success' ? `、予定${count}件` : ''}${dayMoneyLabel(money.status, money.data, value)}`
+                    }
                     aria-pressed={value === date}
                     onClick={(e) => {
                       e.stopPropagation()
-                      choose(value)
+                      choose(value, info.view.type)
                     }}
                   >
                     <span>{info.dayNumberText}</span>
-                    {mobile && count > 0 && (
+                    {mobile && !allDayRow && count > 0 && (
                       <span className="calendar-day-count">{count}件</span>
                     )}
+                    <DayMoneyBadge
+                      money={money}
+                      date={value}
+                      compact={mobile}
+                    />
                   </button>
                 )
               }}
@@ -316,23 +339,34 @@ export function CalendarPage() {
         {current.status === 'success' && !selected.length && (
           <p className="calendar-empty">この日の予定はありません</p>
         )}
-        {selected.map((event) => (
-          <button
-            key={event.id}
-            type="button"
-            className="selected-event"
-            onClick={() => setSession({ id: event.id, date })}
-          >
-            <span className="selected-event-kind">
-              {event.all_day ? '終日' : day(event.start_at!).toFormat('HH:mm')}
-            </span>
-            <span>
-              <strong>{event.title}</strong>
-              <span className="muted">{eventPeriod(event)}</span>
-            </span>
-            <span aria-hidden="true">›</span>
-          </button>
-        ))}
+        {selected.map((event) => {
+          const time = eventTimeLabel(event, date)
+          return (
+            <button
+              key={event.id}
+              type="button"
+              className="selected-event"
+              onClick={() => setSession({ id: event.id, date })}
+            >
+              <span className="selected-event-kind">
+                {time ? (
+                  <>
+                    <span>{time.start}</span>
+                    <span>〜{time.end}</span>
+                  </>
+                ) : (
+                  '終日'
+                )}
+              </span>
+              <span>
+                <strong>{event.title}</strong>
+                <span className="muted">{eventPeriod(event)}</span>
+              </span>
+              <span aria-hidden="true">›</span>
+            </button>
+          )
+        })}
+        <SelectedDayMoney money={money} date={date} events={current.items} />
         {mobile && (
           <Button
             ref={addButton}
@@ -351,6 +385,9 @@ export function CalendarPage() {
           onClose={() => setSession(null)}
           onChanged={refresh}
           returnFocusRef={addButton}
+          renderDetailExtra={(event) => (
+            <EventDayMoney money={money} event={event} />
+          )}
         />
       )}
     </div>

@@ -20,6 +20,7 @@ export function EventForm({
   id,
   date,
   time,
+  allDay,
   event,
   onDirty,
   onBusy,
@@ -29,6 +30,7 @@ export function EventForm({
   id: string
   date: string
   time?: string
+  allDay?: boolean
   event?: EventResponse
   onDirty: (value: boolean) => void
   onBusy: (value: boolean) => void
@@ -42,7 +44,9 @@ export function EventForm({
       ?.focus()
   }, [id])
   const [base, setBase] = useState(event)
-  const [values, setValues] = useState(() => initialValues(date, event, time))
+  const [values, setValues] = useState(() =>
+    initialValues(date, event, time, allDay),
+  )
   const [errors, setErrors] = useState<
     Partial<Record<keyof EventValues, string>>
   >({})
@@ -56,7 +60,8 @@ export function EventForm({
     onBlocked(error instanceof CalendarApiError && error.status === 409)
   }, [error, onBlocked])
   const dirty =
-    JSON.stringify(values) !== JSON.stringify(initialValues(date, base, time))
+    JSON.stringify(values) !==
+    JSON.stringify(initialValues(date, base, time, allDay))
   useEffect(() => {
     onDirty(dirty)
   }, [dirty, onDirty])
@@ -207,14 +212,27 @@ export function EventForm({
           required
           autoComplete="off"
         />
-        <label className="checkbox-field">
-          <input
-            type="checkbox"
-            checked={values.allDay}
-            onChange={(e) => change('allDay', e.target.checked)}
-          />
-          終日予定
-        </label>
+        <fieldset className="segmented-field">
+          <legend>予定の種類</legend>
+          <div className="segmented">
+            {(
+              [
+                [false, '時間指定'],
+                [true, '終日'],
+              ] as const
+            ).map(([value, label]) => (
+              <label key={label}>
+                <input
+                  type="radio"
+                  name={`${id}-kind`}
+                  checked={values.allDay === value}
+                  onChange={() => change('allDay', value)}
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <div className="event-date-grid">
           <InputField
             label="開始日"

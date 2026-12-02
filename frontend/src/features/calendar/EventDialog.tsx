@@ -1,6 +1,13 @@
 import { EventExpenses } from '../transactions/EventExpenses'
 import { useDataRevision } from '../transactions/transactionState'
-import { useEffect, useId, useState, useRef, type RefObject } from 'react'
+import {
+  useEffect,
+  useId,
+  useState,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from 'react'
 import { Dialog } from '../../components/ui/Dialog'
 import { Button } from '../../components/ui/Form'
 import type { EventDetail } from '../../types/events'
@@ -12,17 +19,22 @@ export interface EventSession {
   id?: string
   date: string
   time?: string
+  /** An all-day slot was chosen (time grid's all-day row). */
+  allDay?: boolean
 }
 export function EventDialog({
   session,
   onClose,
   onChanged,
   returnFocusRef,
+  renderDetailExtra,
 }: {
   session: EventSession
   onClose: () => void
   onChanged: () => void
   returnFocusRef: RefObject<HTMLElement | null>
+  /** Optional extra detail content (e.g. the calendar's day income/expense). */
+  renderDetailExtra?: (event: EventDetail) => ReactNode
 }) {
   const dataRevision = useDataRevision()
   const [mode, setMode] = useState<'detail' | 'edit' | 'delete'>(
@@ -163,6 +175,7 @@ export function EventDialog({
           id={formId}
           date={session.date}
           time={session.time}
+          allDay={session.allDay}
           event={record ?? undefined}
           onDirty={setDirty}
           onBusy={setBusy}
@@ -205,6 +218,7 @@ export function EventDialog({
                   </p>
                 </section>
                 <EventExpenses event={record} onRefresh={reload} />
+                {renderDetailExtra?.(record)}
               </>
             )}
           </>

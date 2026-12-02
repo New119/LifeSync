@@ -1,12 +1,14 @@
 """Login, server-side sessions and lockout for ACCESS_MODE=remote (LS-14)."""
 
 import hashlib
+import logging
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import delete, or_
+from sqlalchemy import Executable, delete, or_, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core import clock
@@ -20,6 +22,8 @@ TOUCH_INTERVAL = timedelta(minutes=1)
 LOCK_AFTER = 5
 LOCK_BASE = timedelta(minutes=15)
 LOCK_MAX = timedelta(hours=24)
+
+logger = logging.getLogger(__name__)
 
 
 class LoginFailed(Exception):
@@ -84,6 +88,15 @@ def has_credentials(session: Session, user_id: UUID) -> bool:
 def login(session: Session, user_id: UUID, password: str, code: str) -> str:
     """Verify password+TOTP together; return a new session token or raise."""
     now = clock.now_utc()
+    # SQLite: take the write lock with the transaction's first statement (busy_timeout applies),
+    # like BEGIN IMMEDIATE. Reading first and writing later lets parallel attempts deadlock on
+    # lock promotion, fail with "database is locked" and escape the failure counter.
+    session.execute(
+        update(AuthCredential)
+        .where(AuthCredential.user_id == str(user_id))
+        .values(failed_count=AuthCredential.failed_count)
+        .execution_options(synchronize_session=False)
+    )
     credential = session.get(AuthCredential, str(user_id))
     if credential is None:
         verify_password(password, None)  # Same cost as a real attempt.
@@ -128,25 +141,57 @@ def login(session: Session, user_id: UUID, password: str, code: str) -> str:
     return token
 
 
+def _write_best_effort(session: Session, statement: Executable) -> None:
+    """Run one housekeeping write in its own transaction; a busy database only skips it."""
+    try:
+        session.execute(statement.execution_options(synchronize_session=False))
+        session.commit()
+    except OperationalError:
+        session.rollback()
+        logger.warning("auth_session_housekeeping_skipped")
+
+
 def authenticate(session: Session, token: str | None) -> ActiveSession | None:
     """Return the live session for a cookie token, expiring idle/old sessions."""
     if not token or len(token) > 128:
         return None
     now = clock.now_utc()
-    row = session.get(AuthSession, token_id(token))
+    session_id = token_id(token)
+    row = session.get(AuthSession, session_id)
     if row is None:
         session.rollback()
         return None
-    if row.expires_at <= now or row.last_seen_at <= now - IDLE_TIMEOUT:
-        session.delete(row)
-        session.commit()
-        return None
+    expired = row.expires_at <= now or row.last_seen_at <= now - IDLE_TIMEOUT
     active = ActiveSession(row.user_id, row.csrf_token, row.expires_at)
-    if now - row.last_seen_at >= TOUCH_INTERVAL:
-        row.last_seen_at = now
-        session.commit()
-    else:
-        session.rollback()
+    touch_due = now - row.last_seen_at >= TOUCH_INTERVAL
+    # End the read transaction before writing. In SQLite a write that follows a read in the
+    # same transaction must promote its shared lock; parallel requests doing that at once
+    # deadlock and fail at once ("database is locked") instead of waiting for busy_timeout.
+    # A write that starts a fresh transaction waits for the lock like BEGIN IMMEDIATE.
+    session.rollback()
+    if expired:
+        _write_best_effort(
+            session,
+            delete(AuthSession).where(
+                AuthSession.id == session_id,
+                or_(AuthSession.expires_at <= now, AuthSession.last_seen_at <= now - IDLE_TIMEOUT),
+            ),
+        )
+        return None
+    if touch_due:
+        # Conditional: parallel requests touch once, never move last_seen_at backwards and
+        # never revive a session that expired or was revoked after the read above.
+        _write_best_effort(
+            session,
+            update(AuthSession)
+            .where(
+                AuthSession.id == session_id,
+                AuthSession.last_seen_at <= now - TOUCH_INTERVAL,
+                AuthSession.last_seen_at > now - IDLE_TIMEOUT,
+                AuthSession.expires_at > now,
+            )
+            .values(last_seen_at=now),
+        )
     return active
 
 

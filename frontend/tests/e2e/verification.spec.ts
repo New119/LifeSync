@@ -304,6 +304,10 @@ for (const width of [375, 1440]) {
     await page.keyboard.press('Enter')
     await expect(page.getByLabel('件名', { exact: true })).toBeFocused()
     await page.keyboard.insertText('LS12キーボード予定')
+    // Home starts at the next full hour (fixed clock 12:00 JST → 13:00).
+    await expect(page.getByLabel('開始時刻', { exact: true })).toHaveValue(
+      '13:00:00',
+    )
     const created = page.waitForResponse(
       (r) =>
         r.request().method() === 'POST' && r.url().endsWith('/api/v1/events'),

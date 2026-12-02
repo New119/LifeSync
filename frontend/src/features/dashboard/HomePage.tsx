@@ -7,8 +7,9 @@ import {
   useDataRevision,
   useResource,
 } from '../../lib/data-resource'
-import { todayInTokyo, useUrlState } from '../../lib/url-state'
+import { useUrlState } from '../../lib/url-state'
 import { EventDialog, type EventSession } from '../calendar/EventDialog'
+import { nextHourSlot } from '../calendar/calendarDate'
 import {
   TransactionDialog,
   type TransactionSession,
@@ -38,7 +39,7 @@ export function HomePage() {
         controls={<MonthControls />}
         actions={
           <div className="transaction-add">
-            <Button onClick={() => setEventSession({ date: todayInTokyo() })}>
+            <Button onClick={() => setEventSession(nextHourSlot())}>
               予定を追加
             </Button>
             <Button

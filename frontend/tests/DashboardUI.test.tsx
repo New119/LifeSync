@@ -368,3 +368,16 @@ it('保存中の二重送信・Escapeを止め、通信失敗時も入力を保�
   expect(screen.getByText(/保存済みの可能性/)).toBeInTheDocument()
   expect(screen.queryByText('SQL secret')).not.toBeInTheDocument()
 })
+it('ホームの予定追加は次の正時から1時間（日本時間）で開く', async () => {
+  // The global fake clock is 2026-11-14 12:00 JST; use 14:23 JST here.
+  vi.setSystemTime(new Date('2026-11-14T05:23:00Z'))
+  api()
+  mount()
+  fireEvent.click(screen.getByRole('button', { name: '予定を追加' }))
+  const dialog = await screen.findByRole('dialog', { name: '予定を追加' })
+  expect(within(dialog).getByRole('radio', { name: '時間指定' })).toBeChecked()
+  expect(within(dialog).getByLabelText('開始日')).toHaveValue('2026-11-14')
+  expect(within(dialog).getByLabelText('開始時刻')).toHaveValue('15:00:00')
+  expect(within(dialog).getByLabelText('終了日')).toHaveValue('2026-11-14')
+  expect(within(dialog).getByLabelText('終了時刻')).toHaveValue('16:00:00')
+})

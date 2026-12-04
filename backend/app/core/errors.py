@@ -4,7 +4,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 
@@ -44,6 +44,10 @@ class ApiError(Exception):
     def __init__(self, status_code: int, headers: dict[str, str] | None = None) -> None:
         self.status_code = status_code
         self.headers = headers or {}
+
+
+# undefined_table, undefined_column
+UNMIGRATED_SQLSTATES = {"42P01", "42703"}
 
 
 def error_response(
@@ -95,6 +99,13 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(OperationalError)
     async def database_unavailable(request: Request, exc: OperationalError) -> JSONResponse:
         return error_response(request, 503)
+
+    @app.exception_handler(ProgrammingError)
+    async def database_not_ready(request: Request, exc: ProgrammingError) -> JSONResponse:
+        # PostgreSQL reports a missing table/column (not migrated) as a programming error.
+        # SQLite reports the same state as an OperationalError (503 above).
+        missing = getattr(exc.orig, "sqlstate", None) in UNMIGRATED_SQLSTATES
+        return error_response(request, 503 if missing else 500)
 
     @app.exception_handler(IntegrityError)
     async def database_conflict(request: Request, exc: IntegrityError) -> JSONResponse:

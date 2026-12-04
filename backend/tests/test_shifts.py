@@ -22,6 +22,7 @@ from app.db.seed import initialize
 from app.db.session import create_db_engine
 from app.main import create_app
 from app.models import Shift, ShiftBreak
+from tests.dbutil import database_url
 
 OWNER = UUID("342feaa7-05c5-4102-9d44-48b4d31117d0")
 OTHER = UUID("8063ee2b-b61f-4fc1-b0dc-073072dc3482")
@@ -56,7 +57,7 @@ def api(tmp_path, monkeypatch):
 def shift_environment(tmp_path, monkeypatch):
     """Migrated temp DB with two seeded users and a client for OWNER (shared with payroll)."""
     monkeypatch.setattr(clock, "now_utc", lambda: NOW)
-    url = f"sqlite:///{tmp_path / 'shifts.db'}"
+    url = database_url(tmp_path, "shifts.db")
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     config.attributes["database_url"] = url
     command.upgrade(config, "head")

@@ -73,7 +73,14 @@ uv run alembic check
 
 SQLiteは各接続で外部キーを有効化し、busy_timeoutを5000msに設定します。同期Sessionを使用し、WALは有効化しません。DBはローカルディスクに置いてください。`.env` と `data/` はGit対象外です。
 
-スキーマ変更はモデル更新と `uv run alembic revision --autogenerate -m "変更の説明"` で履歴を追加し、生成内容をレビューしてから適用します。既存の適用済みリビジョンを編集しません。`alembic check` でモデルとの差分を検出できます。テストは `tmp_path` の独立DBへマイグレーションし、開発DBを削除しません。PostgreSQLはSQLのオフライン生成のみ検証済みで、実DB移行・ドライバ導入は後続Issueです。
+スキーマ変更はモデル更新と `uv run alembic revision --autogenerate -m "変更の説明"` で履歴を追加し、生成内容をレビューしてから適用します。既存の適用済みリビジョンを編集しません。`alembic check` でモデルとの差分を検出できます。テストは `tmp_path` の独立DBへマイグレーションし、開発DBを削除しません。PostgreSQL（16で検証）でもマイグレーションと全テストが動きます（LS-17）。SQLiteからのデータ移行ツールは後続のPRで追加します。
+
+PostgreSQLでテストする場合は、データベースを作成できるロールの接続先を指定します。テストごとに新しい空のデータベースを作り、終了時に削除します（指定したデータベース自体には書き込みません）。
+
+```sh
+cd backend
+LIFESYNC_TEST_POSTGRES_URL=postgresql+psycopg://user:password@127.0.0.1:5432/postgres uv run pytest
+```
 
 ### 起動
 

@@ -30,7 +30,7 @@ from app.schemas.transactions import (
 )
 from app.services import cards, transaction_views
 from app.services.mutations import claim_owned, classify_missing
-from app.services.ownership import get_owned, owned_select
+from app.services.ownership import get_owned, lock_event_for_link, owned_select
 
 # Body fields stored as transactions columns (card fields live in card_statement_items).
 COLUMN_FIELDS = tuple(
@@ -132,6 +132,7 @@ def create_transaction(
             ),
         )
         if body.event_id is not None:
+            lock_event_for_link(session, user, body.event_id)
             source = source.where(
                 exists(select(Event.id).where(Event.id == body.event_id, Event.user_id == user.id))
             )
@@ -179,6 +180,8 @@ def patch_transaction(
         except ValidationError as exc:
             raise RequestValidationError(exc.errors()) from None
         validate_date(checked, today)
+        if checked.event_id is not None:
+            lock_event_for_link(session, user, checked.event_id)
         validate_related(session, user, checked)
         if checked.kind != "income" and linked_period(session, user, identifier) is not None:
             # Confirmed pay is income; undo the confirmation instead (design 3.4).

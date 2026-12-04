@@ -13,6 +13,7 @@ from app.db.seed import initialize
 from app.db.session import create_db_engine
 from app.main import create_app
 from app.models import Category
+from tests.dbutil import database_url
 
 OWNER = UUID("342feaa7-05c5-4102-9d44-48b4d31117d0")
 OTHER = UUID("8063ee2b-b61f-4fc1-b0dc-073072dc3482")
@@ -21,7 +22,7 @@ URL = "/api/v1/categories"
 
 @pytest.fixture
 def api(tmp_path):
-    url = f"sqlite:///{tmp_path / 'categories.db'}"
+    url = database_url(tmp_path, "categories.db")
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     config.attributes["database_url"] = url
     command.upgrade(config, "head")

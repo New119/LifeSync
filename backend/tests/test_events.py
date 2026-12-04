@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from threading import Barrier
 from uuid import UUID, uuid4
@@ -21,6 +21,8 @@ from app.db.seed import initialize
 from app.db.session import create_db_engine, session_factory
 from app.main import create_app
 from app.models import Category, Event, Transaction
+from tests.dbutil import add_failing_trigger
+from tests.dbutil import database_url as fresh_database_url
 
 OWNER = UUID("342feaa7-05c5-4102-9d44-48b4d31117d0")
 OTHER = UUID("8063ee2b-b61f-4fc1-b0dc-073072dc3482")
@@ -56,7 +58,7 @@ def make_app(url, owner=OWNER):
 
 @pytest.fixture
 def api(tmp_path):
-    database_url = f"sqlite:///{tmp_path / 'events.db'}"
+    database_url = fresh_database_url(tmp_path, "events.db")
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     config.attributes["database_url"] = database_url
     command.upgrade(config, "head")
@@ -112,10 +114,13 @@ def test_create_and_detail(api, payload):
     else:
         assert result["start_at"] == "2026-11-22T01:00:00Z"
         with engine.connect() as c:
-            assert (
-                c.scalar(text("SELECT start_at FROM events WHERE id=:id"), {"id": result["id"]})
-                == "2026-11-22 01:00:00.000000"
+            stored = c.scalar(
+                text("SELECT start_at FROM events WHERE id=:id"), {"id": result["id"]}
             )
+            if c.dialect.name == "sqlite":
+                assert stored == "2026-11-22 01:00:00.000000"
+            else:  # timestamp with time zone (LS-17)
+                assert stored == datetime(2026, 11, 22, 1, tzinfo=UTC)
     detail = client.get(f"{URL}/{result['id']}").json()
     assert detail["linked_expense_total_yen"] == detail["linked_expense_count"] == 0
 
@@ -387,10 +392,7 @@ def test_delete_failure_rolls_back_all(api):
     row = created(client)
     linked_transactions(engine, row["id"])
     with engine.begin() as c:
-        c.exec_driver_sql(
-            "CREATE TRIGGER fail_delete BEFORE DELETE ON events "
-            "BEGIN SELECT RAISE(ABORT, 'injected'); END"
-        )
+        add_failing_trigger(c, "fail_delete", "BEFORE DELETE", "events")
     error(remove(client, row["id"]), 409)
     detail = client.get(f"{URL}/{row['id']}").json()
     assert detail["version"] == 1 and detail["updated_at"] == row["updated_at"]

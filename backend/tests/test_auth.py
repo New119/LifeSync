@@ -33,6 +33,7 @@ from app.db.session import create_db_engine
 from app.main import create_app
 from app.models import AuthCredential, AuthSession
 from app.services import auth
+from tests.dbutil import database_url
 
 OWNER = UUID("342feaa7-05c5-4102-9d44-48b4d31117d0")
 PEER = ("127.0.0.1", 50000)
@@ -59,7 +60,7 @@ class Clock:
 
 @pytest.fixture
 def database(tmp_path):
-    url = f"sqlite:///{tmp_path / 'auth.db'}"
+    url = database_url(tmp_path, "auth.db")
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     config.attributes["database_url"] = url
     command.upgrade(config, "head")
@@ -480,17 +481,28 @@ def test_touch_failure_keeps_request_authenticated(database, monkeypatch):
         auth.set_credentials(s, OWNER, PASSWORD, SECRET)
         token = auth.login(s, OWNER, PASSWORD, now.code())
     impatient = create_db_engine(url)
+    sqlite = impatient.dialect.name == "sqlite"
 
     @event.listens_for(impatient, "connect")
     def short_busy_timeout(connection, _record) -> None:
-        connection.autocommit = True
-        connection.execute("PRAGMA busy_timeout=50")
-        connection.autocommit = False
+        if sqlite:
+            connection.autocommit = True
+            connection.execute("PRAGMA busy_timeout=50")
+            connection.autocommit = False
+        else:
+            with connection.cursor() as cursor:
+                cursor.execute("SET lock_timeout = 50")
+            connection.commit()
 
     now.advance(minutes=2)
     blocker = engine.raw_connection()
     try:
-        blocker.execute("DELETE FROM auth_sessions WHERE id = 'none'")  # Hold the write lock.
+        if sqlite:
+            blocker.execute("DELETE FROM auth_sessions WHERE id = 'none'")  # Hold the write lock.
+        else:  # PostgreSQL locks rows: hold this session's row (LS-17).
+            blocker.cursor().execute(
+                "SELECT id FROM auth_sessions WHERE id = %s FOR UPDATE", (auth.token_id(token),)
+            )
         with Session(impatient) as s:
             active = auth.authenticate(s, token)
         assert active is not None and active.user_id == str(OWNER)

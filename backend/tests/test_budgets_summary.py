@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import Barrier
 from uuid import UUID, uuid4
 
+import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -27,6 +28,7 @@ from app.db.session import create_db_engine
 from app.main import create_app
 from app.models import Budget, Category
 from app.services import summaries
+from tests.dbutil import add_failing_trigger, database_url
 
 OWNER = UUID("342feaa7-05c5-4102-9d44-48b4d31117d0")
 OTHER = UUID("8063ee2b-b61f-4fc1-b0dc-073072dc3482")
@@ -47,7 +49,7 @@ def make_app(url, owner=OWNER):
 @pytest.fixture
 def api(tmp_path, monkeypatch):
     monkeypatch.setattr(clock, "now_utc", lambda: datetime(2027, 1, 15, tzinfo=UTC))
-    url = f"sqlite:///{tmp_path / 'summary.db'}"
+    url = database_url(tmp_path, "summary.db")
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     config.attributes["database_url"] = url
     command.upgrade(config, "head")
@@ -401,10 +403,7 @@ def test_database_error_rollback(api):
     old = put(api).json()
     other = put(api, 1000, month="2026-12").json()
     with api[1].begin() as c:
-        c.exec_driver_sql(
-            "CREATE TRIGGER fail_budget AFTER UPDATE ON budgets "
-            "BEGIN SELECT RAISE(ABORT,'secret'); END"
-        )
+        add_failing_trigger(c, "fail_budget", "AFTER UPDATE", "budgets")
     error(put(api, 50000, 1), 409)
     assert api[0].get(f"{BUDGETS}/2026-11").json()["budget"] == old
     assert api[0].get(f"{BUDGETS}/2026-12").json()["budget"] == other
@@ -424,25 +423,33 @@ def test_commit_error_rollback(api):
     assert api[0].get(f"{BUDGETS}/2026-11").json()["budget"] == old
 
 
-def test_real_sqlite_snapshot_with_commits_between_selects(api, monkeypatch):
+def test_real_snapshot_with_commits_between_selects(api, monkeypatch):
     client, engine, url, _ = api
     row = transaction(api, 1200)
     transaction(api, 800, name="交通費")
     assert put(api, 30000).status_code == 201
-    # WAL is enabled on this temporary DB only, to commit between reader SELECTs.
-    engine.dispose()
-    client.app.state.db_engine.dispose()
-    with closing(sqlite3.connect(engine.url.database, autocommit=True)) as raw:
-        assert raw.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+    sqlite = engine.dialect.name == "sqlite"
+    if sqlite:
+        # WAL is enabled on this temporary DB only, to commit between reader SELECTs.
+        engine.dispose()
+        client.app.state.db_engine.dispose()
+        with closing(sqlite3.connect(engine.url.database, autocommit=True)) as raw:
+            assert raw.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
     original = summaries.budget_for_month
     observed = []
 
     def interleave(session, user, month):
         budget = original(session, user, month)
         raw = session.connection().connection.driver_connection
-        assert (
-            isinstance(raw, sqlite3.Connection) and raw.autocommit is False and raw.in_transaction
-        )
+        if sqlite:
+            assert (
+                isinstance(raw, sqlite3.Connection)
+                and raw.autocommit is False
+                and raw.in_transaction
+            )
+        else:  # PostgreSQL: the summary reads in one REPEATABLE READ transaction (LS-17).
+            assert raw.info.transaction_status == psycopg.pq.TransactionStatus.INTRANS
+            assert session.connection().get_isolation_level() == "REPEATABLE READ"
         with TestClient(make_app(url), base_url="http://127.0.0.1", client=PEER) as writer:
             response = writer.patch(
                 f"{TRANSACTIONS}/{row['id']}", json={"expected_version": 1, "amount_yen": 5000}
@@ -450,7 +457,9 @@ def test_real_sqlite_snapshot_with_commits_between_selects(api, monkeypatch):
             assert response.status_code == 200, response.text
             assert put(api, 1000, 1, client=writer).status_code == 200
             transaction(api, 700, name="娯楽", client=writer)
-        assert raw.in_transaction and session.connection().connection.driver_connection is raw
+        assert session.connection().connection.driver_connection is raw
+        if sqlite:
+            assert raw.in_transaction
         observed.append(True)
         return budget
 

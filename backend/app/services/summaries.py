@@ -2,6 +2,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.core.dates import month_bounds
+from app.db.session import begin_read_snapshot
 from app.models import Category, User
 from app.schemas.summaries import CategoryExpense, MonthlySummary
 from app.services.budgets import budget_for_month
@@ -12,7 +13,9 @@ def monthly_summary(session: Session, user: User, month: str) -> MonthlySummary:
     # Authentication ended its own read transaction. This boundary spans all three SELECTs.
     # create_db_engine's sqlite3 autocommit=False emits a real BEGIN; the first SELECT pins
     # the SQLite snapshot until this context completes (not merely an ORM logical transaction).
+    # PostgreSQL gets the same guarantee from REPEATABLE READ (LS-17).
     with session.begin():
+        begin_read_snapshot(session)
         start, end = month_bounds(month)
         # Booked date: a card expense in a statement counts in its withdrawal month (LS-15,
         # D-02). Statement amounts are never summed, so nothing is counted twice.

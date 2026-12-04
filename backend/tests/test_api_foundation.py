@@ -25,6 +25,7 @@ from app.main import create_app
 from app.models import Category, Event, User
 from app.schemas.common import InputModel
 from app.services.ownership import get_owned, owned_select
+from tests.dbutil import database_url
 
 OWNER = UUID("342feaa7-05c5-4102-9d44-48b4d31117d0")
 OTHER = UUID("8063ee2b-b61f-4fc1-b0dc-073072dc3482")
@@ -37,7 +38,7 @@ class ProbeInput(InputModel):
 
 @pytest.fixture
 def environment(tmp_path):
-    url = f"sqlite:///{tmp_path / 'api.db'}"
+    url = database_url(tmp_path, "api.db")
     config = Config("alembic.ini")
     config.attributes["database_url"] = url
     command.upgrade(config, "head")
@@ -145,7 +146,7 @@ def test_unconfigured_or_missing_user(environment, user_id):
 
 def test_uninitialized_database_and_health(tmp_path):
     app = create_app()
-    url = f"sqlite:///{tmp_path / 'empty.db'}"
+    url = database_url(tmp_path, "empty.db")
     app.dependency_overrides[get_settings] = lambda: Settings(
         _env_file=None, database_url=url, local_user_id=OWNER
     )

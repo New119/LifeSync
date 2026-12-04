@@ -3,6 +3,7 @@ import type { Category } from '../../types/categories'
 import type { TransactionResponse } from '../../types/transactions'
 import type { TransactionSession } from './TransactionDialog'
 import { paymentLabels, yen } from './transactionState'
+import { cardBookingLabel } from '../cards/billing'
 export function TransactionsList({
   rows,
   categories,
@@ -47,7 +48,12 @@ export function TransactionsList({
               </td>
               <td>{category(row.category_id)}</td>
               <td className="amount">{yen(row.amount_yen)}</td>
-              <td>{paymentLabels[row.payment_method]}</td>
+              <td>
+                {paymentLabels[row.payment_method]}
+                {row.card && (
+                  <span className="card-booking">{cardBookingLabel(row.card)}</span>
+                )}
+              </td>
               <td>
                 {row.event_id
                   ? (eventNames?.[row.event_id] ?? '紐付けあり')
@@ -97,6 +103,9 @@ export function TransactionsList({
                   ? (eventNames?.[row.event_id] ?? '予定への紐付けあり')
                   : '予定への紐付けなし'}
               </p>
+              {row.card && (
+                <p className="card-booking">{cardBookingLabel(row.card)}</p>
+              )}
               <Button
                 aria-label={`${row.occurred_on} ${category(row.category_id)} ${yen(row.amount_yen)}の詳細・編集`}
                 onClick={() => onOpen({ id: row.id, mode: 'detail' })}

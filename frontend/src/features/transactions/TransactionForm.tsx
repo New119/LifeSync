@@ -14,6 +14,7 @@ import type {
   TransactionResponse,
 } from '../../types/transactions'
 import { EventPicker } from './EventPicker'
+import { CardPaymentFields } from '../cards/CardPaymentFields'
 import {
   getTransaction,
   saveTransaction,
@@ -24,6 +25,7 @@ import {
   initialTransaction,
   transactionInput,
   transactionPatch,
+  usesCard,
   validateTransaction,
   type TransactionValues,
 } from './transactionValidation'
@@ -77,7 +79,16 @@ export function TransactionForm({
   const change = <K extends keyof TransactionValues>(
     key: K,
     value: TransactionValues[K],
-  ) => setValues((v) => ({ ...v, [key]: value }))
+  ) =>
+    setValues((v) => ({
+      ...v,
+      [key]: value,
+      // A new purchase date or method re-decides the withdrawal month.
+      ...(key === 'occurred_on' ? { billing_month: '' } : {}),
+      ...(key === 'payment_method' && value !== 'credit_card'
+        ? { card_id: '', billing_month: '' }
+        : {}),
+    }))
   async function submit() {
     if (inFlight.current || busy || blocked) return
     const found = validateTransaction(values, categories)
@@ -106,6 +117,8 @@ export function TransactionForm({
           kind: 'kind',
           payment_method: 'payment_method',
           note: 'note',
+          card_id: 'card_id',
+          billing_month: 'billing_month',
         }
         setErrors(
           Object.fromEntries(
@@ -215,6 +228,7 @@ export function TransactionForm({
               kind: next,
               category_id: '',
               event_id: next === 'income' ? '' : v.event_id,
+              ...(next === 'income' ? { card_id: '', billing_month: '' } : {}),
             }))
           }}
         >
@@ -279,6 +293,16 @@ export function TransactionForm({
             </option>
           ))}
         </SelectField>
+        {usesCard(values) && (
+          <CardPaymentFields
+            base={base}
+            cardId={values.card_id}
+            billingMonth={values.billing_month}
+            occurredOn={values.occurred_on}
+            errors={errors}
+            onChange={(next) => setValues((v) => ({ ...v, ...next }))}
+          />
+        )}
         {values.kind === 'expense' &&
           (allowEventChange ? (
             <EventPicker

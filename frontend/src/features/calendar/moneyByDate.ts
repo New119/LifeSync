@@ -70,7 +70,8 @@ export async function loadCalendarMoney(
       const rows: TransactionResponse[] = []
       for (let page = 0; page < MAX_PAGES; page++) {
         const body = await listTransactions(
-          { month, limit: PAGE, offset: page * PAGE },
+          // Purchase-date months: card purchases show on the day they were made.
+          { month, date_basis: 'occurred_on', limit: PAGE, offset: page * PAGE },
           signal,
         )
         rows.push(...body.items)

@@ -244,3 +244,16 @@
   background: #f0fdf4;
   color: #166534;
 }
+
+/* LS-15: card rows show the withdrawal they are booked on. */
+.card-booking {
+  display: block;
+  margin: 2px 0 0;
+  font-size: 0.85em;
+  color: #475569;
+  overflow-wrap: anywhere;
+}
+.transaction-add a.button {
+  color: inherit;
+  text-decoration: none;
+}

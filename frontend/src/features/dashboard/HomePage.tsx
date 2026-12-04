@@ -20,6 +20,7 @@ import { Metrics } from './Metrics'
 import { CategoryBreakdown } from './CategoryBreakdown'
 import { UpcomingEvents } from './UpcomingEvents'
 import { HomePayroll } from '../work/HomePayroll'
+import { HomeCards } from '../cards/HomeCards'
 import '../work/work.css'
 import './dashboard.css'
 export function HomePage() {
@@ -70,6 +71,7 @@ export function HomePage() {
         </div>
       )}
       <HomePayroll month={month} />
+      <HomeCards month={month} />
       <div className="dashboard-columns">
         {result.data && <CategoryBreakdown summary={result.data} />}
         <UpcomingEvents />

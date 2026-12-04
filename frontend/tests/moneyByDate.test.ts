@@ -120,7 +120,7 @@ it('既存の取引一覧APIを月ごとに100件ずつページングして取�
   expect(urls).toHaveLength(4)
   expect(urls.every((u) => u.includes('/api/v1/transactions?'))).toBe(true)
   expect(
-    urls.some((u) => u.includes('month=2026-11&limit=100&offset=100')),
+    urls.some((u) => u.includes('month=2026-11&date_basis=occurred_on&limit=100&offset=100')),
   ).toBe(true)
   expect(money.days.get('2026-11-03')).toMatchObject({
     income_yen: 500,

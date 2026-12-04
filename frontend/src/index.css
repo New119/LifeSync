@@ -725,7 +725,7 @@ h3 {
     right: 0;
     z-index: 30;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     border-top: 1px solid #e2e8f0;
     background: white;
     padding: 8px env(safe-area-inset-right, 0px)

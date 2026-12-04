@@ -19,6 +19,12 @@ export const destinations: {
     description: '日々の予定を見渡す場所。',
   },
   {
+    to: '/work',
+    label: 'シフト',
+    icon: 'work',
+    description: '勤務先・シフトと給与の見込み。',
+  },
+  {
     to: '/transactions',
     label: '家計簿',
     icon: 'transactions',

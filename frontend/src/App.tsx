@@ -5,6 +5,7 @@ import { AppLayout } from './components/layout/AppLayout'
 import { NotFoundPage } from './pages/WorkspacePages'
 import { HomePage } from './features/dashboard/HomePage'
 import { BudgetPage } from './features/dashboard/BudgetPage'
+import { WorkPage } from './features/work/WorkPage'
 
 export default function App() {
   return (
@@ -12,6 +13,7 @@ export default function App() {
       <Route element={<AppLayout />}>
         <Route index element={<HomePage />} />
         <Route path="calendar" element={<CalendarPage />} />
+        <Route path="work" element={<WorkPage />} />
         <Route path="transactions" element={<TransactionsPage />} />
         <Route path="budget" element={<BudgetPage />} />
         <Route path="*" element={<NotFoundPage />} />

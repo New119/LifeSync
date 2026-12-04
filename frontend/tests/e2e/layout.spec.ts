@@ -29,7 +29,7 @@ for (const width of [320, 360, 375, 390, 768, 1024, 1440]) {
     const nav = page.getByRole('navigation', {
       name: width < 768 ? 'モバイルナビゲーション' : 'メインナビゲーション',
     })
-    for (const label of ['ホーム', 'カレンダー', '家計簿', '予算']) {
+    for (const label of ['ホーム', 'カレンダー', 'シフト', '家計簿', '予算']) {
       if (width >= 768 && width < 1024)
         await page.getByRole('button', { name: 'ナビゲーションを開閉' }).click()
       await nav.getByRole('link', { name: label, exact: true }).click()

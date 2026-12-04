@@ -10,6 +10,8 @@ from app.models import (
     Employer,
     Event,
     PayPeriod,
+    RecurringOccurrence,
+    RecurringTemplate,
     Shift,
     Transaction,
     User,
@@ -17,13 +19,37 @@ from app.models import (
 
 
 def owned_select[
-    T: (Category, Event, Transaction, Budget, Employer, Shift, PayPeriod, CreditCard, CardStatement)
+    T: (
+        Category,
+        Event,
+        Transaction,
+        Budget,
+        Employer,
+        Shift,
+        PayPeriod,
+        CreditCard,
+        CardStatement,
+        RecurringTemplate,
+        RecurringOccurrence,
+    )
 ](model: type[T], user: User) -> Select[T]:
     return select(model).where(model.user_id == user.id)
 
 
 def get_owned[
-    T: (Category, Event, Transaction, Budget, Employer, Shift, PayPeriod, CreditCard, CardStatement)
+    T: (
+        Category,
+        Event,
+        Transaction,
+        Budget,
+        Employer,
+        Shift,
+        PayPeriod,
+        CreditCard,
+        CardStatement,
+        RecurringTemplate,
+        RecurringOccurrence,
+    )
 ](
     session: Session,
     model: type[T],

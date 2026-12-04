@@ -107,7 +107,7 @@
 - `POST /api/v1/recurring-templates/{id}/skip` `{month}`：予定の月をスキップ（記録済み・スキップ済み・支払日が来た月は409）
 - `POST /api/v1/recurring-occurrences/{id}/cancel` `{expected_version, transaction_expected_version}`：記録を取り消し、取引を削除、スキップにする
 - `POST /api/v1/recurring-occurrences/{id}/record` `{expected_version}`：スキップした月を記録（支払日前なら予定に戻す）
-- 取引の詳細 `GET /api/v1/transactions/{id}` に `recurring`（`template_id`、`name`、`month`）またはnullを追加
+- 取引の応答（一覧・詳細・作成・更新）に `recurring`（`template_id`、`name`、`month`）またはnullを追加
 
 ## 7. テストすべき代表ケース
 

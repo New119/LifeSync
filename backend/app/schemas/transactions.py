@@ -101,6 +101,14 @@ class TransactionQuery(InputModel):
         return self
 
 
+class RecurringLink(BaseModel):
+    """The recurring template and month this transaction was recorded for (LS-16)."""
+
+    template_id: str
+    name: str
+    month: str  # YYYY-MM
+
+
 class TransactionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -119,6 +127,7 @@ class TransactionResponse(BaseModel):
     # card expense in a statement, otherwise occurred_on (LS-15).
     booked_on: date
     card: CardLink | None
+    recurring: RecurringLink | None
 
 
 class LinkedPayPeriod(BaseModel):

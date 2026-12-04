@@ -12,6 +12,12 @@ def _remote() -> bool:
 
 if __name__ == "__main__":
     # Always loopback: remote access arrives through `tailscale serve`, never a public bind.
+    # The factory turns on recurring auto-recording (LS-16) for the served app only.
     uvicorn.run(
-        "app.main:app", host="127.0.0.1", port=8000, reload=not _remote(), proxy_headers=False
+        "app.main:create_served_app",
+        factory=True,
+        host="127.0.0.1",
+        port=8000,
+        reload=not _remote(),
+        proxy_headers=False,
     )

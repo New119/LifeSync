@@ -509,3 +509,89 @@ class CardStatementItem(Base):
         ),
         Index("ix_card_statement_items_statement", "user_id", "statement_id"),
     )
+
+
+class RecurringTemplate(CommonColumns, Base):
+    """A monthly expense or income recorded automatically on its payment day (LS-16).
+    Changes apply only to months not yet recorded; recorded transactions are never
+    rewritten."""
+
+    __tablename__ = "recurring_templates"
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"))
+    name: Mapped[str] = mapped_column(String(40))
+    kind: Mapped[str] = mapped_column(String(7))
+    amount_yen: Mapped[int] = mapped_column(BigInteger)
+    category_id: Mapped[str] = mapped_column(String(36))
+    payment_method: Mapped[str] = mapped_column(String(11))
+    card_id: Mapped[str | None] = mapped_column(String(36))
+    # Clamped to the month end, so 31 means "the last day".
+    day_of_month: Mapped[int] = mapped_column(Integer)
+    start_on: Mapped[date] = mapped_column(Date)
+    end_on: Mapped[date | None] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    __table_args__ = (
+        *common_checks(),
+        UniqueConstraint("user_id", "id", name="uq_recurring_templates_owner_id"),
+        UniqueConstraint("user_id", "name"),
+        ForeignKeyConstraint(
+            ["user_id", "category_id"], ["categories.user_id", "categories.id"], ondelete="RESTRICT"
+        ),
+        ForeignKeyConstraint(
+            ["user_id", "card_id"], ["credit_cards.user_id", "credit_cards.id"], ondelete="RESTRICT"
+        ),
+        CheckConstraint("length(trim(name)) BETWEEN 1 AND 40", name="name_length"),
+        CheckConstraint("kind IN ('income', 'expense')", name="kind"),
+        CheckConstraint("amount_yen BETWEEN 1 AND 999999999", name="amount_range"),
+        CheckConstraint(
+            "payment_method IN ('cash', 'bank', 'credit_card', 'other')", name="payment_method"
+        ),
+        CheckConstraint(
+            "card_id IS NULL OR (kind = 'expense' AND payment_method = 'credit_card')",
+            name="card_payment",
+        ),
+        CheckConstraint("day_of_month BETWEEN 1 AND 31", name="day_of_month"),
+        CheckConstraint("end_on IS NULL OR end_on >= start_on", name="period"),
+        CheckConstraint("length(note) <= 500", name="note_length"),
+    )
+
+
+class RecurringOccurrence(CommonColumns, Base):
+    """A month of a recurring template that was recorded or skipped (LS-16). Months still
+    ahead are computed, never stored. A skipped month is never recorded automatically."""
+
+    __tablename__ = "recurring_occurrences"
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"))
+    template_id: Mapped[str] = mapped_column(String(36))
+    month: Mapped[date] = mapped_column(Date)  # first day
+    scheduled_on: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(8))
+    transaction_id: Mapped[str | None] = mapped_column(String(36))
+    __table_args__ = (
+        *common_checks(),
+        UniqueConstraint("user_id", "id", name="uq_recurring_occurrences_owner_id"),
+        UniqueConstraint("user_id", "template_id", "month"),
+        UniqueConstraint("transaction_id", name="uq_recurring_occurrences_transaction_id"),
+        ForeignKeyConstraint(
+            ["user_id", "template_id"],
+            ["recurring_templates.user_id", "recurring_templates.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["user_id", "transaction_id"],
+            ["transactions.user_id", "transactions.id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(extract("day", month) == 1, name="month_first_day"),
+        CheckConstraint(
+            and_(
+                extract("year", scheduled_on) == extract("year", month),
+                extract("month", scheduled_on) == extract("month", month),
+            ),
+            name="scheduled_in_month",
+        ),
+        CheckConstraint(
+            "(status = 'recorded' AND transaction_id IS NOT NULL)"
+            " OR (status = 'skipped' AND transaction_id IS NULL)",
+            name="status",
+        ),
+    )

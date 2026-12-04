@@ -43,6 +43,8 @@ LATER_TABLES = (
     "credit_cards",
     "card_statements",
     "card_statement_items",
+    "recurring_templates",
+    "recurring_occurrences",
 )
 NAME = re.compile(r"^lifesync-(\d{8}-\d{6})(?:-(\d+))?\.db$")
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"

@@ -69,7 +69,7 @@ def test_empty_database_and_migration_reproduction(tmp_path):
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         with engine.connect() as c:
-            assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0006"
+            assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0007"
             schemas.append(
                 c.execute(
                     text(
@@ -93,6 +93,8 @@ def test_empty_database_and_migration_reproduction(tmp_path):
             "credit_cards",
             "card_statements",
             "card_statement_items",
+            "recurring_templates",
+            "recurring_occurrences",
             "auth_credentials",
             "auth_sessions",
             "alembic_version",
@@ -723,6 +725,72 @@ def test_0006_keeps_existing_card_expenses_and_downgrades_cleanly(tmp_path):
         tables = set(inspect(engine).get_table_names())
         assert not {"credit_cards", "card_statements", "card_statement_items"} & tables
         assert [tuple(row) for row in c.execute(text("SELECT * FROM transactions"))] == before
+        assert c.execute(text("PRAGMA foreign_key_check")).all() == []
+    command.upgrade(config, "head")
+    engine.dispose()
+
+
+def test_0007_recurring_constraints_and_downgrade_keep_transactions(tmp_path):
+    """0007 only adds tables; undoing it keeps the transactions it recorded (README)."""
+    url = f"sqlite:///{tmp_path / 'recurring.db'}"
+    config = migration_config(url)
+    command.upgrade(config, "0006")
+    engine = create_db_engine(url)
+    initialize(engine, OWNER)
+    command.upgrade(config, "head")
+    stamp = "2026-11-01 00:00:00.000000"
+    owner = str(OWNER)
+    rent = str(uuid5(OWNER, "expense:食費"))
+    ids = {name: str(uuid4()) for name in ("transaction", "template")}
+    template = (
+        "INSERT INTO recurring_templates (id, user_id, name, kind, amount_yen, category_id, "
+        "payment_method, card_id, day_of_month, start_on, end_on, note, created_at, "
+        "updated_at, version) VALUES (:id, :u, :name, 'expense', 80000, :c, :method, :card, "
+        "27, '2026-11-01', NULL, '', :n, :n, 1)"
+    )
+    occurrence = (
+        "INSERT INTO recurring_occurrences (id, user_id, template_id, month, scheduled_on, "
+        "status, transaction_id, created_at, updated_at, version) VALUES "
+        "(:id, :u, :t, :month, :day, :status, :tx, :n, :n, 1)"
+    )
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO transactions (id, user_id, kind, amount_yen, occurred_on, "
+                "category_id, payment_method, note, created_at, updated_at, version) VALUES "
+                "(:id, :u, 'expense', 80000, '2026-11-27', :c, 'bank', '家賃', :n, :n, 1)"
+            ),
+            {"id": ids["transaction"], "u": owner, "c": rent, "n": stamp},
+        )
+        base = {"u": owner, "c": rent, "n": stamp, "card": None, "method": "bank"}
+        c.execute(text(template), base | {"id": ids["template"], "name": "家賃"})
+        # A card belongs to credit card expenses only.
+        with pytest.raises(IntegrityError):
+            with c.begin_nested():
+                c.execute(
+                    text(template),
+                    base | {"id": str(uuid4()), "name": "x", "card": str(uuid4())},
+                )
+        values = {"u": owner, "t": ids["template"], "n": stamp}
+        recorded = values | {"month": "2026-11-01", "day": "2026-11-27", "status": "recorded"}
+        c.execute(text(occurrence), recorded | {"id": str(uuid4()), "tx": ids["transaction"]})
+        for bad in (
+            recorded | {"month": "2026-12-01", "day": "2026-12-27", "tx": None},  # no tx
+            values
+            | {"month": "2027-01-01", "day": "2027-01-27", "status": "skipped"}
+            | {"tx": ids["transaction"]},  # skipped with tx
+            values | {"month": "2027-02-01", "day": "2027-03-01", "status": "skipped", "tx": None},
+            values | {"month": "2027-02-02", "day": "2027-02-02", "status": "skipped", "tx": None},
+            recorded | {"tx": None, "status": "skipped"},  # same month twice
+        ):
+            with pytest.raises(IntegrityError):
+                with c.begin_nested():
+                    c.execute(text(occurrence), bad | {"id": str(uuid4())})
+    command.downgrade(config, "0006")
+    with engine.connect() as c:
+        tables = set(inspect(engine).get_table_names())
+        assert not {"recurring_templates", "recurring_occurrences"} & tables
+        assert c.scalar(text("SELECT amount_yen FROM transactions")) == 80000
         assert c.execute(text("PRAGMA foreign_key_check")).all() == []
     command.upgrade(config, "head")
     engine.dispose()

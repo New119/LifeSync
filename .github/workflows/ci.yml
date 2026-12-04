@@ -30,7 +30,7 @@ jobs:
       - name: Business APIs in another timezone
         env:
           TZ: America/Los_Angeles
-        run: uv run pytest tests/test_events.py tests/test_transactions.py tests/test_budgets_summary.py tests/test_shifts.py tests/test_payroll.py tests/test_payroll_calc.py tests/test_pay_periods.py tests/test_cards.py -q
+        run: uv run pytest tests/test_events.py tests/test_transactions.py tests/test_budgets_summary.py tests/test_shifts.py tests/test_payroll.py tests/test_payroll_calc.py tests/test_pay_periods.py tests/test_cards.py tests/test_recurring.py -q
       - name: Migration and initialization CLI
         env:
           DATABASE_URL: sqlite:///${{ runner.temp }}/lifesync-ci.db

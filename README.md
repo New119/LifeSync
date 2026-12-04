@@ -209,6 +209,18 @@ SQLiteのDBを空のPostgreSQLへ移し、両方が一致することを確か�
 - **元に戻す**：APIを止め、`DATABASE_URL` を元のSQLiteへ戻して起動します。PostgreSQLで書き込みを再開した後に戻すと、その後の書き込みは失われます（逆向きの移行はありません）。
 - 報告のJSONは件数・合計・ハッシュだけで、メモや名前などは含みません。パスワードを含むURLをシェルの履歴に残したくない場合は、環境変数に入れて `--target "$TARGET_URL"` のように渡してください。
 
+### 複数ユーザーの公開モード（LS-17・まだ公開しません）
+
+`ACCESS_MODE=public` にすると、誰でもメールアドレスで登録できるモードになります（登録→確認メールのリンク→ログイン、パスワードの再設定、任意の二段階認証）。PostgreSQLが必要です。メール送信サービスと公開先はLS-18で決めるため、今はPC内の試用（`PUBLIC_ORIGIN=https://127.0.0.1:…`、`EMAIL_BACKEND=console` でリンクがサーバーのログに出ます）でしか起動しません。`local`・`remote`（Tailscale）の使い方は変わりません。
+
+今のアカウントを公開モードで使うときは、ログイン用のメールアドレスを設定します（データ・パスワード・二段階認証はそのまま）。
+
+```sh
+cd backend
+uv run alembic upgrade head
+uv run python -m app.auth_admin set-email you@example.com --verified
+```
+
 ### 共通UI基盤（LS-08）
 
 `/`（ホーム）、`/calendar`（カレンダー）、`/transactions`（家計簿）、`/budget`（予算）を再読込なしで移動できます。不明なURLは共通404からホームへ戻れます。4画面から予定・収支・月次集計・予算を利用できます。API接続確認は共通フッターに表示します。

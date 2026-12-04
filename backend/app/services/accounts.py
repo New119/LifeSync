@@ -18,6 +18,7 @@ from app.core import clock
 from app.core.credentials import hash_password, match_totp, verify_password
 from app.db.seed import EXPENSE_CATEGORIES, INCOME_CATEGORIES
 from app.models import AuthCredential, AuthSession, AuthToken, Category, User
+from app.services import auth
 from app.services import email as mail
 
 VERIFY_TTL = timedelta(hours=24)
@@ -241,3 +242,60 @@ def issue_verification(
     email = user.email
     session.commit()
     sender.send(mail.verification_email(email, origin, token))
+
+
+class WrongCredentials(Exception):
+    """Password or code did not match (not said which)."""
+
+
+def two_step_status(session: Session, user_id: str) -> tuple[str | None, bool]:
+    user = session.get(User, user_id)
+    credential = session.get(AuthCredential, user_id)
+    session.rollback()
+    return (user.email if user else None, bool(credential and credential.totp_secret))
+
+
+def _check_password_and_lock(
+    session: Session, credential: AuthCredential, password: str, ok_code: bool
+) -> None:
+    """Counts a failure like a login (same lockout), so this cannot be used to guess."""
+    now = clock.now_utc()
+    if credential.locked_until is not None and credential.locked_until > now:
+        session.rollback()
+        raise WrongCredentials
+    if verify_password(password, credential.password_hash) and ok_code:
+        return
+    credential.failed_count += 1
+    if credential.failed_count >= auth.LOCK_AFTER:
+        credential.locked_until = now + auth._lock_duration(credential.failed_count)
+    session.commit()
+    raise WrongCredentials
+
+
+def enable_two_step(session: Session, user_id: str, secret: str, code: str, password: str) -> None:
+    """Turn on two-step verification after the app shows a matching code. Other sessions end."""
+    now = clock.now_utc()
+    credential = session.get(AuthCredential, user_id, with_for_update=True)
+    if credential is None:
+        session.rollback()
+        raise WrongCredentials
+    step = match_totp(secret, code, now.timestamp(), None)
+    _check_password_and_lock(session, credential, password, step is not None)
+    credential.totp_secret = secret
+    credential.totp_last_step = step
+    credential.failed_count = 0
+    session.commit()
+
+
+def disable_two_step(session: Session, user_id: str, code: str, password: str) -> None:
+    now = clock.now_utc()
+    credential = session.get(AuthCredential, user_id, with_for_update=True)
+    if credential is None or credential.totp_secret is None:
+        session.rollback()
+        raise WrongCredentials
+    step = match_totp(credential.totp_secret, code, now.timestamp(), credential.totp_last_step)
+    _check_password_and_lock(session, credential, password, step is not None)
+    credential.totp_secret = None
+    credential.totp_last_step = None
+    credential.failed_count = 0
+    session.commit()

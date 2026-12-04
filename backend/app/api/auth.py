@@ -6,11 +6,12 @@ from fastapi.exceptions import RequestValidationError
 from app.api.dependencies import (
     SessionDependency,
     SettingsDependency,
+    remote_login,
     remote_session,
     require_csrf,
 )
 from app.core.config import Settings
-from app.core.credentials import password_problem
+from app.core.credentials import new_totp_secret, otpauth_uri, password_problem
 from app.core.errors import ApiError
 from app.schemas.auth import (
     AuthSessionResponse,
@@ -20,6 +21,10 @@ from app.schemas.auth import (
     PasswordResetRequest,
     RegisterRequest,
     TokenRequest,
+    TwoStepDisableRequest,
+    TwoStepEnableRequest,
+    TwoStepSetupResponse,
+    TwoStepStatus,
 )
 from app.services import accounts, auth
 from app.services import email as mail
@@ -199,3 +204,67 @@ def confirm_password_reset(
     response = Response(status_code=204)
     _clear_cookie(response)
     return response
+
+
+# Optional two-step verification for public accounts (LS-17 Q-03). Login and CSRF required.
+LoginDependency = Annotated[auth.ActiveSession | None, Depends(remote_login)]
+
+
+def public_user(settings: Settings, login: auth.ActiveSession | None) -> str:
+    require_public(settings)
+    if login is None:
+        raise ApiError(401)
+    return login.user_id
+
+
+@router.get("/two-step", response_model=TwoStepStatus)
+def two_step_status(
+    settings: SettingsDependency, session: SessionDependency, login: LoginDependency
+) -> TwoStepStatus:
+    email, enabled = accounts.two_step_status(session, public_user(settings, login))
+    return TwoStepStatus(email=email, enabled=enabled)
+
+
+@router.post("/two-step/setup", response_model=TwoStepSetupResponse)
+def two_step_setup(
+    body: EmptyBody,
+    settings: SettingsDependency,
+    session: SessionDependency,
+    login: LoginDependency,
+) -> TwoStepSetupResponse:
+    user_id = public_user(settings, login)
+    email, _ = accounts.two_step_status(session, user_id)
+    secret = new_totp_secret()
+    return TwoStepSetupResponse(secret=secret, otpauth_uri=otpauth_uri(secret, email or "LifeSync"))
+
+
+@router.post("/two-step/enable", status_code=204, response_class=Response)
+def two_step_enable(
+    body: TwoStepEnableRequest,
+    settings: SettingsDependency,
+    session: SessionDependency,
+    login: LoginDependency,
+) -> Response:
+    user_id = public_user(settings, login)
+    try:
+        accounts.enable_two_step(session, user_id, body.secret, body.code, body.password)
+    except accounts.WrongCredentials:
+        # 422, not 401: the session is still valid (the app must not treat it as signed out).
+        raise invalid("code") from None
+    return Response(status_code=204)
+
+
+@router.post("/two-step/disable", status_code=204, response_class=Response)
+def two_step_disable(
+    body: TwoStepDisableRequest,
+    settings: SettingsDependency,
+    session: SessionDependency,
+    login: LoginDependency,
+) -> Response:
+    user_id = public_user(settings, login)
+    try:
+        accounts.disable_two_step(session, user_id, body.code, body.password)
+    except accounts.WrongCredentials:
+        # 422, not 401: the session is still valid (the app must not treat it as signed out).
+        raise invalid("code") from None
+    return Response(status_code=204)

@@ -128,7 +128,12 @@ export function AppLayout() {
         <footer className="app-footer">
           <ApiStatus />
           <span>Asia/Tokyo · JPY</span>
-          {mode === 'remote' && (
+          {mode === 'public' && (
+            <Link className="footer-link" to="/account">
+              アカウント
+            </Link>
+          )}
+          {mode !== 'local' && (
             <Button
               className="logout-button"
               disabled={signingOut}

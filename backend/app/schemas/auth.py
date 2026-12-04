@@ -47,3 +47,25 @@ class PasswordResetRequest(InputModel):
 
 class EmptyBody(InputModel):
     pass
+
+
+class TwoStepStatus(BaseModel):
+    email: str | None
+    enabled: bool
+
+
+class TwoStepSetupResponse(BaseModel):
+    # A fresh secret for the authenticator app. Not stored until /enable confirms a code.
+    secret: str
+    otpauth_uri: str
+
+
+class TwoStepEnableRequest(InputModel):
+    secret: Annotated[str, Field(pattern=r"^[A-Z2-7]{32}$")]
+    code: Code
+    password: Password
+
+
+class TwoStepDisableRequest(InputModel):
+    code: Code
+    password: Password

@@ -20,6 +20,7 @@ from app.api.auth import get_email_sender
 from app.api.dependencies import get_settings
 from app.core import clock
 from app.core.config import Settings
+from app.core.credentials import totp_at, totp_step
 from app.db.seed import initialize
 from app.db.session import create_db_engine
 from app.main import create_app
@@ -429,3 +430,57 @@ def test_session_idle_timeout_still_applies(public):
     now.advance(days=14, seconds=1)
     assert client.get("/api/v1/me").status_code == 401
     assert timedelta(days=14) == auth.IDLE_TIMEOUT
+
+
+def test_two_step_can_be_turned_on_and_off(public):
+    client, engine, now, sender, _ = public
+    signed_up(client, sender)
+    assert login(client).status_code == 204
+    token = csrf(client)
+    assert client.get("/api/v1/auth/two-step").json() == {"email": ALICE, "enabled": False}
+    assert write(client, "/api/v1/auth/two-step/setup", {}).status_code == 403  # No CSRF.
+    setup = write(client, "/api/v1/auth/two-step/setup", {}, token).json()
+    secret = setup["secret"]
+    assert setup["otpauth_uri"].startswith("otpauth://totp/") and secret in setup["otpauth_uri"]
+    with Session(engine) as s:  # Nothing is stored until a code confirms it.
+        user_id = s.scalar(select(User.id).where(User.email == ALICE))
+        assert s.get(AuthCredential, user_id).totp_secret is None
+    code = totp_at(secret, totp_step(now().timestamp()))
+    wrong = write(
+        client,
+        "/api/v1/auth/two-step/enable",
+        {"secret": secret, "code": code, "password": "wrong password!!"},
+        token,
+    )
+    assert_error(wrong, 422, "code")
+    assert client.get("/api/v1/me").status_code == 200  # Still signed in.
+    enabled = write(
+        client,
+        "/api/v1/auth/two-step/enable",
+        {"secret": secret, "code": code, "password": PASSWORD},
+        token,
+    )
+    assert enabled.status_code == 204
+    assert client.get("/api/v1/auth/two-step").json()["enabled"] is True
+    logout(client)
+    assert_error(login(client), 401)
+    now.advance(seconds=30)
+    code = totp_at(secret, totp_step(now().timestamp()))
+    assert login(client, code=code).status_code == 204
+    now.advance(seconds=30)
+    code = totp_at(secret, totp_step(now().timestamp()))
+    disabled = write(
+        client,
+        "/api/v1/auth/two-step/disable",
+        {"code": code, "password": PASSWORD},
+        csrf(client),
+    )
+    assert disabled.status_code == 204
+    logout(client)
+    assert login(client).status_code == 204
+
+
+def test_two_step_endpoints_need_login_and_public_mode(public):
+    client, _, _, _, _ = public
+    assert client.get("/api/v1/auth/two-step").status_code == 401
+    assert write(client, "/api/v1/auth/two-step/setup", {}).status_code == 401

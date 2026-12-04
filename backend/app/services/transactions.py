@@ -19,8 +19,18 @@ from app.schemas.transactions import (
     TransactionQuery,
     TransactionResponse,
 )
+from app.services import cards
 from app.services.mutations import claim_owned, classify_missing
 from app.services.ownership import get_owned, owned_select
+
+# Body fields stored as transactions columns (card fields live in card_statement_items).
+COLUMN_FIELDS = tuple(
+    name for name in TransactionCreate.model_fields if name not in {"card_id", "billing_month"}
+)
+
+
+def month_of(body: TransactionCreate) -> date | None:
+    return None if body.billing_month is None else cards.parse_month(body.billing_month)
 
 
 def validate_related(session: Session, user: User, body: TransactionCreate) -> None:
@@ -41,12 +51,15 @@ def list_transactions(session: Session, user: User, query: TransactionQuery) -> 
         get_owned(session, Category, query.category_id, user)
     if query.event_id is not None:
         get_owned(session, Event, query.event_id, user)
-    statement = owned_select(Transaction, user)
+    statement, booked = cards.booked_select(user)
     if query.month:
+        # The month a transaction is counted in: a card expense in a statement counts on
+        # the withdrawal date, so the page totals match the monthly summary (LS-15).
         start, end = month_bounds(query.month)
-        statement = statement.where(Transaction.occurred_on >= start)
+        day = booked if query.date_basis == "booked_on" else Transaction.occurred_on
+        statement = statement.where(day >= start)
         if end is not None:
-            statement = statement.where(Transaction.occurred_on < end)
+            statement = statement.where(day < end)
     for name in ("kind", "category_id", "event_id"):
         value = getattr(query, name)
         if value is not None:
@@ -71,9 +84,9 @@ def list_transactions(session: Session, user: User, query: TransactionQuery) -> 
         )
         .limit(query.limit)
         .offset(query.offset)
-    )
+    ).all()
     return TransactionList(
-        items=[TransactionResponse.model_validate(row) for row in rows],
+        items=cards.transaction_responses(session, user, rows),
         total=total,
         income_yen=income,
         expense_yen=expense,
@@ -88,7 +101,7 @@ def create_transaction(
     try:
         validate_date(body, today)
         now = utc_now()
-        values = body.model_dump() | {
+        values = body.model_dump(exclude={"card_id", "billing_month"}) | {
             "id": str(uuid4()),
             "user_id": user.id,
             "created_at": now,
@@ -121,7 +134,10 @@ def create_transaction(
         if row is None:
             validate_related(session, user, body)
             raise ApiError(422)
-        response = TransactionResponse.model_validate(row)
+        if body.card_id is not None:
+            card = cards.usable_card(session, user, body.card_id, keep=None)
+            cards.attach(session, user, row.id, row.occurred_on, card, month_of(body))
+        response = cards.transaction_response(session, user, row)
         session.commit()
         return response
     except Exception:
@@ -134,10 +150,23 @@ def patch_transaction(
 ) -> TransactionResponse:
     try:
         row = claim_owned(session, Transaction, user, identifier, body.expected_version)
-        changes = body.model_dump(exclude_unset=True, exclude={"expected_version"})
-        merged = {name: getattr(row, name) for name in TransactionCreate.model_fields}
+        changes = body.model_dump(
+            exclude_unset=True, exclude={"expected_version", "card_id", "billing_month"}
+        )
+        merged = {name: getattr(row, name) for name in COLUMN_FIELDS}
+        previous_card = cards.current_card_id(session, user, identifier)
+        card_id = body.card_id if "card_id" in body.model_fields_set else previous_card
+        card_capable = (merged | changes)["kind"] == "expense" and (merged | changes)[
+            "payment_method"
+        ] == "credit_card"
+        if "card_id" not in body.model_fields_set and not card_capable:
+            # Leaving card payment (or becoming income) takes it out of its statement.
+            card_id = None
+        card_fields: dict[str, object] = {"card_id": card_id}
+        if body.billing_month is not None:
+            card_fields["billing_month"] = body.billing_month
         try:
-            checked = TransactionCreate.model_validate(merged | changes)
+            checked = TransactionCreate.model_validate(merged | changes | card_fields)
         except ValidationError as exc:
             raise RequestValidationError(exc.errors()) from None
         validate_date(checked, today)
@@ -160,7 +189,18 @@ def patch_transaction(
         if changed is None:
             classify_missing(session, Transaction, user, identifier)
         session.refresh(row)
-        response = TransactionResponse.model_validate(row)
+        if checked.card_id is None:
+            cards.detach(session, user, identifier)
+        elif (
+            checked.billing_month is not None
+            or checked.card_id != previous_card
+            or "occurred_on" in changes
+        ):
+            # Re-decide the statement only when something that decides it changed;
+            # otherwise a month the user picked earlier is kept (card design 6.4).
+            card = cards.usable_card(session, user, checked.card_id, keep=previous_card)
+            cards.attach(session, user, identifier, checked.occurred_on, card, month_of(checked))
+        response = cards.transaction_response(session, user, row)
         session.commit()
         return response
     except Exception:
@@ -189,7 +229,7 @@ def transaction_detail(session: Session, user: User, identifier: str) -> Transac
             period_end=period.period_end,
         )
     return TransactionDetail(
-        **TransactionResponse.model_validate(row).model_dump(), pay_period=linked
+        **cards.transaction_response(session, user, row).model_dump(), pay_period=linked
     )
 
 
@@ -210,6 +250,7 @@ def delete_transaction(
         )
         if claimed is None:
             classify_missing(session, Transaction, user, identifier)
+        cards.detach(session, user, identifier)
         period = linked_period(session, user, identifier)
         if period is not None:
             # Deleting confirmed pay returns its period to unconfirmed (design 3.4, ST-10).

@@ -128,7 +128,7 @@ D-07（2026-11-28）：カード払いの支出は、購入日ではなく**引�
 | 列 | 型 | 制約・意味 |
 | --- | --- | --- |
 | user_id | UUID | |
-| transaction_id | UUID | PK。(user_id, transaction_id) → transactions、**ON DELETE CASCADE** |
+| transaction_id | UUID | PK。(user_id, transaction_id) → transactions、RESTRICT（取引の削除・請求からの付け替えはサービス層で対応行を消してから行う） |
 | statement_id | UUID | (user_id, statement_id) → card_statements、RESTRICT |
 
 `transactions` に列を足さず対応表にする理由：SQLiteでは既存テーブルへのFK列追加にテーブル再作成が必要で、LS-27の `pay_period_shifts` と同じ方式にそろえる。対象の取引が「カード払いの支出」であることはサービス層で保証する。
@@ -169,7 +169,7 @@ D-07（2026-11-28）：カード払いの支出は、購入日ではなく**引�
 - 作成・更新の入力に `card_id`（nullable）と `billing_month`（`YYYY-MM`、任意。省略時は自動決定）を追加。`card_id` は `kind='expense'` かつ `payment_method='credit_card'` のときだけ指定でき、それ以外は422。アーカイブ済みカードは新規指定不可（既に属している場合の再保存は可）。
 - 更新で `card_id` を省略した場合は現在のカードを保ち、nullならカードを外す。`billing_month` を省略した更新では、カード・購入日・支払方法・種別のいずれかが変わったときだけ自動で請求を決め直し、それ以外は今の請求を保つ。支払方法をカード以外・収入へ変えた場合は自動で請求から外す。
 - 応答に `booked_on`（計上日）と `card`（`card_id`、`card_name`、`statement_id`、`billing_month`、`withdrawal_on`、またはnull）を追加。
-- 一覧 `GET /api/v1/transactions?month=` と月次集計は計上日の月で絞り込む（`event_id` 指定の一覧は従来どおり全期間）。
+- 一覧 `GET /api/v1/transactions?month=` と月次集計は計上日の月で絞り込む（`event_id` 指定の一覧は従来どおり全期間）。カレンダー用に `date_basis=occurred_on` を付けると購入日の月で絞り込む（既定は `booked_on`）。
 
 ## 7. 画面設計
 

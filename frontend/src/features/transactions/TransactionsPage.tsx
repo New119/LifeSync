@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { PageHeader } from '../../components/layout/PageHeader'
 import { Button, InputField, SelectField } from '../../components/ui/Form'
 import { isMonth } from '../../lib/url-state'
@@ -79,6 +80,9 @@ export function TransactionsPage() {
         description="毎日の収入と支出を、予定と一緒に。"
         actions={
           <div className="transaction-add">
+            <Link className="button button-secondary" to={`/cards?month=${filters.month}`}>
+              カードの請求
+            </Link>
             <Button ref={addRef} onClick={() => setSession({ kind: 'income' })}>
               収入を追加
             </Button>

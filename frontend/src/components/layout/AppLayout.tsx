@@ -23,10 +23,12 @@ export function AppLayout() {
       destinations.find((item) =>
         matchPath({ path: item.to, end: true }, pathname),
       )?.label ??
-      // Pages reached from another screen, not the navigation (LS-15).
+      // Pages reached from another screen, not the navigation (LS-15, LS-16).
       (matchPath({ path: '/cards', end: true }, pathname)
         ? 'カードの請求'
-        : 'ページが見つかりません')
+        : matchPath({ path: '/recurring', end: true }, pathname)
+          ? '定期の支払い・収入'
+          : 'ページが見つかりません')
     document.title = `${title} | LifeSync`
     if (initialPath.current !== pathname) {
       mainRef.current?.querySelector('h1')?.focus()

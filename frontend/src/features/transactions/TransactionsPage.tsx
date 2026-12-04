@@ -83,6 +83,12 @@ export function TransactionsPage() {
             <Link className="button button-secondary" to={`/cards?month=${filters.month}`}>
               カードの請求
             </Link>
+            <Link
+              className="button button-secondary"
+              to={`/recurring?month=${filters.month}`}
+            >
+              定期
+            </Link>
             <Button ref={addRef} onClick={() => setSession({ kind: 'income' })}>
               収入を追加
             </Button>

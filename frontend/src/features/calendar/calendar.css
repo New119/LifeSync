@@ -495,3 +495,31 @@
 .selected-withdrawals .muted {
   display: block;
 }
+/* LS-16: planned recurring months; dashed like payroll estimates. */
+.calendar-recurring {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 0 3px;
+  border: 1px dashed #64748b;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: #334155;
+}
+.selected-recurring {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.selected-recurring li {
+  padding: 10px 14px;
+  border: 1px dashed #94a3b8;
+  border-radius: 10px;
+  background: white;
+  overflow-wrap: anywhere;
+}
+.selected-recurring .muted {
+  display: block;
+}

@@ -1,0 +1,156 @@
+/* LS-16: recurring payments/income page, home panel and the 家計簿 label. */
+.recurring-note {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  overflow-wrap: anywhere;
+}
+.recurring-section {
+  margin: 24px 0;
+}
+.recurring-list {
+  display: grid;
+  gap: 12px;
+}
+@media (min-width: 1024px) {
+  .recurring-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.recurring-item {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: white;
+}
+/* Planned months are not records: a dashed border keeps them apart. */
+.recurring-item.is-planned {
+  border-style: dashed;
+  border-color: #94a3b8;
+}
+.recurring-item.is-skipped {
+  background: #f8fafc;
+}
+.recurring-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.recurring-item-head h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.recurring-item-facts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+.recurring-item .muted {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.recurring-status {
+  padding: 2px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+.recurring-status.is-recorded {
+  border-color: #15803d;
+  color: #166534;
+}
+.recurring-status.is-planned {
+  border-style: dashed;
+  color: #334155;
+}
+.recurring-status.is-skipped {
+  color: #475569;
+}
+.recurring-actions,
+.recurring-template-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.recurring-templates,
+.home-recurring ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.recurring-templates li,
+.home-recurring li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+  overflow-wrap: anywhere;
+}
+.recurring-templates li > span:first-child,
+.home-recurring li > span:first-child {
+  display: grid;
+  min-width: 0;
+}
+.recurring-templates li.is-stopped {
+  opacity: 0.75;
+}
+.home-recurring li.is-planned {
+  border-style: dashed;
+  background: white;
+}
+.home-recurring {
+  margin: 24px 0;
+}
+.recurring-planned-total {
+  margin: 8px 0 0;
+  color: #475569;
+  overflow-wrap: anywhere;
+}
+.recurring-form-row {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+.recurring-cancel-facts {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.recurring-cancel-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.recurring-cancel-facts dt {
+  color: #475569;
+}
+.recurring-cancel-facts dd {
+  margin: 0;
+}
+.recurring-booking {
+  display: block;
+  margin: 2px 0 0;
+  font-size: 0.85em;
+  color: #475569;
+  overflow-wrap: anywhere;
+}
+.recurring-page a.button {
+  color: inherit;
+  text-decoration: none;
+}

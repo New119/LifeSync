@@ -32,6 +32,7 @@ export function transactionFixture(
     version: 1,
     booked_on: changes.card?.withdrawal_on ?? changes.occurred_on ?? '2020-11-12',
     card: null,
+    recurring: null,
     ...changes,
   }
 }

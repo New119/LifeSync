@@ -8,7 +8,7 @@ an expense, so a purchase and its withdrawal are never both counted (card design
 """
 
 from calendar import monthrange
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from datetime import date
 from typing import Any, NoReturn, cast
 from uuid import uuid4
@@ -41,7 +41,6 @@ from app.schemas.cards import (
     StatementPatch,
     StatementResponse,
 )
-from app.schemas.transactions import TransactionResponse
 from app.services.mutations import claim_owned, classify_missing
 from app.services.ownership import get_owned, owned_select
 from app.services.shifts import lock_writes
@@ -143,38 +142,6 @@ def links(session: Session, user: User, transaction_ids: Iterable[str]) -> dict[
         )
         for row in rows
     }
-
-
-def transaction_responses(
-    session: Session, user: User, rows: Sequence[Transaction]
-) -> list[TransactionResponse]:
-    found = links(session, user, (row.id for row in rows))
-    responses = []
-    for row in rows:
-        link = found.get(row.id)
-        responses.append(
-            TransactionResponse(
-                id=row.id,
-                user_id=row.user_id,
-                kind=row.kind,  # type: ignore[arg-type]
-                amount_yen=row.amount_yen,
-                occurred_on=row.occurred_on,
-                category_id=row.category_id,
-                payment_method=row.payment_method,  # type: ignore[arg-type]
-                event_id=row.event_id,
-                note=row.note,
-                created_at=row.created_at,
-                updated_at=row.updated_at,
-                version=row.version,
-                booked_on=link.withdrawal_on if link else row.occurred_on,
-                card=link,
-            )
-        )
-    return responses
-
-
-def transaction_response(session: Session, user: User, row: Transaction) -> TransactionResponse:
-    return transaction_responses(session, user, [row])[0]
 
 
 # --- assigning card expenses to statements (card design 3章) ---

@@ -9,7 +9,16 @@ from sqlalchemy.orm import Session
 from app.core.dates import month_bounds
 from app.core.errors import ApiError
 from app.db.base import utc_now
-from app.models import Category, Employer, Event, PayPeriod, PayPeriodShift, Transaction, User
+from app.models import (
+    Category,
+    Employer,
+    Event,
+    PayPeriod,
+    PayPeriodShift,
+    RecurringOccurrence,
+    Transaction,
+    User,
+)
 from app.schemas.transactions import (
     LinkedPayPeriod,
     TransactionCreate,
@@ -19,7 +28,7 @@ from app.schemas.transactions import (
     TransactionQuery,
     TransactionResponse,
 )
-from app.services import cards
+from app.services import cards, transaction_views
 from app.services.mutations import claim_owned, classify_missing
 from app.services.ownership import get_owned, owned_select
 
@@ -86,7 +95,7 @@ def list_transactions(session: Session, user: User, query: TransactionQuery) -> 
         .offset(query.offset)
     ).all()
     return TransactionList(
-        items=cards.transaction_responses(session, user, rows),
+        items=transaction_views.transaction_responses(session, user, rows),
         total=total,
         income_yen=income,
         expense_yen=expense,
@@ -137,7 +146,7 @@ def create_transaction(
         if body.card_id is not None:
             card = cards.usable_card(session, user, body.card_id, keep=None)
             cards.attach(session, user, row.id, row.occurred_on, card, month_of(body))
-        response = cards.transaction_response(session, user, row)
+        response = transaction_views.transaction_response(session, user, row)
         session.commit()
         return response
     except Exception:
@@ -200,7 +209,7 @@ def patch_transaction(
             # otherwise a month the user picked earlier is kept (card design 6.4).
             card = cards.usable_card(session, user, checked.card_id, keep=previous_card)
             cards.attach(session, user, identifier, checked.occurred_on, card, month_of(checked))
-        response = cards.transaction_response(session, user, row)
+        response = transaction_views.transaction_response(session, user, row)
         session.commit()
         return response
     except Exception:
@@ -229,7 +238,38 @@ def transaction_detail(session: Session, user: User, identifier: str) -> Transac
             period_end=period.period_end,
         )
     return TransactionDetail(
-        **cards.transaction_response(session, user, row).model_dump(), pay_period=linked
+        **transaction_views.transaction_response(session, user, row).model_dump(), pay_period=linked
+    )
+
+
+def release_links(session: Session, user: User, identifier: str) -> None:
+    """Undo what refers to a transaction about to be deleted, in the same DB transaction."""
+    cards.detach(session, user, identifier)
+    period = linked_period(session, user, identifier)
+    if period is not None:
+        # Deleting confirmed pay returns its period to unconfirmed (design 3.4, ST-10).
+        session.execute(
+            delete(PayPeriodShift).where(
+                PayPeriodShift.user_id == user.id,
+                PayPeriodShift.pay_period_id == period.id,
+            )
+        )
+        session.execute(
+            delete(PayPeriod).where(PayPeriod.user_id == user.id, PayPeriod.id == period.id)
+        )
+    # A recorded recurring month becomes skipped, so it is not recorded again (LS-16).
+    session.execute(
+        update(RecurringOccurrence)
+        .where(
+            RecurringOccurrence.user_id == user.id,
+            RecurringOccurrence.transaction_id == identifier,
+        )
+        .values(
+            status="skipped",
+            transaction_id=None,
+            version=RecurringOccurrence.version + 1,
+            updated_at=utc_now(),
+        )
     )
 
 
@@ -250,19 +290,7 @@ def delete_transaction(
         )
         if claimed is None:
             classify_missing(session, Transaction, user, identifier)
-        cards.detach(session, user, identifier)
-        period = linked_period(session, user, identifier)
-        if period is not None:
-            # Deleting confirmed pay returns its period to unconfirmed (design 3.4, ST-10).
-            session.execute(
-                delete(PayPeriodShift).where(
-                    PayPeriodShift.user_id == user.id,
-                    PayPeriodShift.pay_period_id == period.id,
-                )
-            )
-            session.execute(
-                delete(PayPeriod).where(PayPeriod.user_id == user.id, PayPeriod.id == period.id)
-            )
+        release_links(session, user, identifier)
         deleted = session.scalar(
             delete(Transaction)
             .where(

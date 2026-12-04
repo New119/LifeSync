@@ -1,10 +1,13 @@
+import asyncio
+import logging
 import mimetypes
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from threading import Lock
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, Query
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -20,15 +23,20 @@ from app.api.dependencies import CurrentUser, SettingsDependency, get_settings
 from app.api.employers import router as employers_router
 from app.api.events import router as events_router
 from app.api.payroll import router as payroll_router
+from app.api.recurring import months_router as recurring_months_router
+from app.api.recurring import occurrences_router as recurring_occurrences_router
+from app.api.recurring import templates_router as recurring_templates_router
 from app.api.shifts import router as shifts_router
 from app.api.summaries import router as summaries_router
 from app.api.transactions import router as transactions_router
+from app.core.clock import today_jst
 from app.core.config import ROOT, Settings
 from app.core.errors import ERRORS, ApiError, ErrorResponse, install_error_handlers
 from app.core.security import LocalBoundary
 from app.db.session import create_db_engine
 from app.models import AuthCredential, User
 from app.schemas.me import MeQuery, MeResponse
+from app.services.recurring import record_due_for_all
 
 
 class HealthResponse(BaseModel):
@@ -36,6 +44,9 @@ class HealthResponse(BaseModel):
 
 
 FRONTEND_DIST = ROOT / "frontend" / "dist"
+
+
+logger = logging.getLogger(__name__)
 
 
 class _ModeHint(BaseSettings):
@@ -75,6 +86,23 @@ def check_remote_startup(settings: Settings | None) -> None:
         raise RuntimeError("frontend/dist がありません。`npm run build` を実行してください。")
 
 
+# Recurring months are recorded at startup and then this often (recurring design 2章).
+AUTO_RECORD_INTERVAL_SECONDS = 600
+
+
+async def auto_record_loop(database_url: str) -> None:
+    engine = create_db_engine(database_url)
+    try:
+        while True:
+            try:
+                await run_in_threadpool(record_due_for_all, engine, today_jst())
+            except Exception:
+                logger.warning("recurring auto-record run failed")
+            await asyncio.sleep(AUTO_RECORD_INTERVAL_SECONDS)
+    finally:
+        engine.dispose()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     factory = app.dependency_overrides.get(get_settings, get_settings)
@@ -87,15 +115,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Added last at startup so it never shadows API (or test) routes; local mode uses Vite.
         app.add_api_route("/{path:path}", frontend, methods=["GET"], include_in_schema=False)
         app.state.spa_routed = True
+    job = None
+    if settings is not None and app.state.auto_record:
+        job = asyncio.create_task(auto_record_loop(settings.database_url))
     try:
         yield
     finally:
+        if job is not None:
+            job.cancel()
+            with suppress(asyncio.CancelledError):
+                await job
         if app.state.db_engine is not None:
             app.state.db_engine.dispose()
             app.state.db_engine = None
 
 
-def create_app() -> FastAPI:
+def create_app(*, auto_record: bool = False) -> FastAPI:
+    """auto_record runs the recurring auto-record job (see create_served_app)."""
     app = FastAPI(
         title="LifeSync",
         version="0.1.0",
@@ -105,6 +141,7 @@ def create_app() -> FastAPI:
     app.state.db_engine = None
     app.state.engine_lock = Lock()
     app.state.spa_routed = False
+    app.state.auto_record = auto_record
     app.add_middleware(LocalBoundary)
     install_error_handlers(app)
     app.include_router(auth_router)
@@ -118,6 +155,9 @@ def create_app() -> FastAPI:
     app.include_router(payroll_router)
     app.include_router(cards_router)
     app.include_router(card_statements_router)
+    app.include_router(recurring_templates_router)
+    app.include_router(recurring_occurrences_router)
+    app.include_router(recurring_months_router)
 
     @app.get("/api/v1/health", response_model=HealthResponse, tags=["health"])
     def health() -> HealthResponse:
@@ -151,3 +191,9 @@ def spa_file(path: str) -> FileResponse:
 
 
 app = create_app()
+
+
+def create_served_app() -> FastAPI:
+    """The app `python -m app` serves: the only one that auto-records recurring months, so
+    importing app.main (tests, tools) never writes in the background."""
+    return create_app(auto_record=True)

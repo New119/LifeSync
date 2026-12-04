@@ -5,7 +5,15 @@ import type {
   EmployerPatch,
   EmployerResponse,
 } from '../../types/employers'
-import type { PayrollMonthly } from '../../types/payroll'
+import type {
+  AwaitingList,
+  PayPeriodConfirm,
+  PayPeriodDetail,
+  PayPeriodEstimate,
+  PayPeriodUnconfirm,
+  PayrollMonthly,
+  UnconfirmResult,
+} from '../../types/payroll'
 import type {
   ShiftBulkCreate,
   ShiftBulkResult,
@@ -166,6 +174,7 @@ function checkedShift(v: unknown): ShiftResponse {
     !integer(v.estimate.night_minutes) ||
     !integer(v.estimate.holiday_minutes) ||
     !integer(v.estimate.overtime_minutes) ||
+    !(v.pay_period_id === null || uuid(v.pay_period_id)) ||
     !integer(v.version) ||
     !instant(v.created_at) ||
     !instant(v.updated_at)
@@ -303,6 +312,48 @@ export const createBulk = (payload: ShiftBulkCreate) =>
 export const copyWeek = (payload: ShiftCopyWeek) =>
   batch('shifts/copy-week', payload)
 
+function checkedPeriod(p: unknown): PayPeriodEstimate {
+  if (
+    !object(p) ||
+    p.is_estimate !== true ||
+    !day(p.period_start) ||
+    !day(p.period_end) ||
+    !day(p.scheduled_pay_date) ||
+    !['estimated', 'awaiting_confirmation', 'confirmed'].includes(
+      p.status as string,
+    ) ||
+    !integer(p.gross_yen) ||
+    !integer(p.wage_yen) ||
+    !integer(p.commute_yen) ||
+    !integer(p.work_minutes) ||
+    !integer(p.shift_count)
+  )
+    throw new WorkApiError(0)
+  const confirmed = p.confirmed ?? null
+  if (p.status === 'confirmed') {
+    const c = confirmed as Record<string, unknown> | null
+    const t = c && (c.transaction as Record<string, unknown> | null)
+    if (
+      !object(c) ||
+      !uuid(c.id) ||
+      !integer(c.version) ||
+      !nullableInteger(c.gross_yen) ||
+      !nullableInteger(c.commute_allowance_yen) ||
+      typeof c.note !== 'string' ||
+      !(
+        t === null ||
+        (object(t) &&
+          uuid(t.id) &&
+          integer(t.amount_yen) &&
+          day(t.occurred_on) &&
+          integer(t.version))
+      )
+    )
+      throw new WorkApiError(0)
+  } else if (confirmed !== null) throw new WorkApiError(0)
+  return { ...(p as unknown as PayPeriodEstimate), confirmed: confirmed as PayPeriodEstimate['confirmed'] }
+}
+
 export async function payrollMonthly(
   month: string,
   signal?: AbortSignal,
@@ -318,31 +369,110 @@ export async function payrollMonthly(
     body.month !== month ||
     !integer(body.gross_yen) ||
     !integer(body.awaiting_confirmation_count) ||
-    !Array.isArray(body.employers) ||
-    !body.employers.every(
-      (e) =>
-        object(e) &&
-        uuid(e.employer_id) &&
-        typeof e.name === 'string' &&
-        integer(e.gross_yen) &&
-        Array.isArray(e.periods) &&
-        e.periods.every(
-          (p) =>
-            object(p) &&
-            p.is_estimate === true &&
-            day(p.period_start) &&
-            day(p.period_end) &&
-            day(p.scheduled_pay_date) &&
-            (p.status === 'estimated' ||
-              p.status === 'awaiting_confirmation') &&
-            integer(p.gross_yen) &&
-            integer(p.wage_yen) &&
-            integer(p.commute_yen) &&
-            integer(p.work_minutes) &&
-            integer(p.shift_count),
-        ),
+    !Array.isArray(body.employers)
+  )
+    throw new WorkApiError(0)
+  return {
+    ...(body as unknown as PayrollMonthly),
+    employers: body.employers.map((e: unknown) => {
+      if (
+        !object(e) ||
+        !uuid(e.employer_id) ||
+        typeof e.name !== 'string' ||
+        !integer(e.gross_yen) ||
+        !Array.isArray(e.periods)
+      )
+        throw new WorkApiError(0)
+      return {
+        ...(e as unknown as PayrollMonthly['employers'][number]),
+        periods: e.periods.map(checkedPeriod),
+      }
+    }),
+  }
+}
+
+export async function getPayPeriod(
+  employerId: string,
+  periodStart: string,
+  signal?: AbortSignal,
+): Promise<PayPeriodDetail> {
+  const body = await request(
+    `employers/${encodeURIComponent(employerId)}/pay-periods/${encodeURIComponent(periodStart)}`,
+    200,
+    { signal },
+  )
+  return checkedDetail(body, employerId)
+}
+
+function checkedDetail(body: unknown, employerId: string): PayPeriodDetail {
+  if (
+    !object(body) ||
+    body.employer_id !== employerId ||
+    !integer(body.unconfirmed_shift_count) ||
+    !Array.isArray(body.link_candidates) ||
+    !body.link_candidates.every(
+      (c) =>
+        object(c) &&
+        uuid(c.id) &&
+        integer(c.amount_yen) &&
+        day(c.occurred_on) &&
+        typeof c.note === 'string' &&
+        integer(c.version),
     )
   )
     throw new WorkApiError(0)
-  return body as unknown as PayrollMonthly
+  return {
+    ...(body as unknown as PayPeriodDetail),
+    period: checkedPeriod(body.period),
+  }
+}
+
+export async function confirmPayPeriod(
+  employerId: string,
+  periodStart: string,
+  payload: PayPeriodConfirm,
+): Promise<PayPeriodDetail> {
+  const body = await request(
+    `employers/${encodeURIComponent(employerId)}/pay-periods/${encodeURIComponent(periodStart)}/confirm`,
+    201,
+    json('POST', payload),
+  )
+  return checkedDetail(body, employerId)
+}
+
+// Deletes the period's income transaction too (Q-05).
+export async function unconfirmPayPeriod(
+  id: string,
+  payload: PayPeriodUnconfirm,
+): Promise<UnconfirmResult> {
+  const body = await request(
+    `pay-periods/${encodeURIComponent(id)}/unconfirm`,
+    200,
+    json('POST', payload),
+  )
+  if (
+    !object(body) ||
+    !uuid(body.employer_id) ||
+    !day(body.period_start) ||
+    !(body.deleted_transaction_id === null || uuid(body.deleted_transaction_id))
+  )
+    throw new WorkApiError(0)
+  return body as unknown as UnconfirmResult
+}
+
+export async function listAwaiting(signal?: AbortSignal): Promise<AwaitingList> {
+  const body = await request('payroll/awaiting', 200, { signal })
+  if (!object(body) || !Array.isArray(body.items)) throw new WorkApiError(0)
+  return {
+    items: body.items.map((item: unknown) => {
+      if (!object(item) || !uuid(item.employer_id) || typeof item.name !== 'string')
+        throw new WorkApiError(0)
+      return {
+        employer_id: item.employer_id,
+        name: item.name,
+        color_key: String(item.color_key),
+        period: checkedPeriod(item.period),
+      }
+    }),
+  }
 }

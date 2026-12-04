@@ -30,6 +30,7 @@ import {
 import { SHIFT_PREFIX, toCalendarEvent, toShiftEvent } from './eventAdapter'
 import { useSearchParams } from 'react-router'
 import { useCalendarShifts } from './useCalendarShifts'
+import { paydayAria, paydayLabel, paydaysOn, usePaydays } from './usePaydays'
 import { ShiftDialog, type ShiftSession } from '../work/ShiftDialog'
 import { workError } from '../work/workApi'
 import { colorOf, shiftTimeLabel, warningText } from '../work/workFormat'
@@ -90,6 +91,8 @@ export function CalendarPage() {
   const [params, setParams] = useSearchParams()
   const shiftsShown = params.get('shifts') !== '0'
   const shiftData = useCalendarShifts(range, true, revision)
+  // Payday markers follow the shift toggle; failures only omit them.
+  const paydays = usePaydays(range, shiftsShown, revision)
   const activeEmployers = shiftData.employers.filter((e) => !e.is_archived)
   const visibleShifts = useMemo(
     () => (shiftsShown ? shiftData.shifts : []),
@@ -346,7 +349,8 @@ export function CalendarPage() {
                   count = current.items.filter((event) =>
                     eventOverlapsDate(event, value),
                   ).length,
-                  shiftCount = shiftsOn(value).length
+                  shiftCount = shiftsOn(value).length,
+                  dayPaydays = paydaysOn(paydays, value)
                 return (
                   <button
                     type="button"
@@ -354,7 +358,7 @@ export function CalendarPage() {
                     aria-label={
                       allDayRow
                         ? `${value}の終日予定を追加`
-                        : `${value}を選択${current.status === 'success' ? `、予定${count}件` : ''}${shiftCount ? `、シフト${shiftCount}件` : ''}${dayMoneyLabel(money.status, money.data, value)}`
+                        : `${value}を選択${current.status === 'success' ? `、予定${count}件` : ''}${shiftCount ? `、シフト${shiftCount}件` : ''}${paydayAria(dayPaydays)}${dayMoneyLabel(money.status, money.data, value)}`
                     }
                     aria-pressed={value === date}
                     onClick={(e) => {
@@ -369,6 +373,14 @@ export function CalendarPage() {
                     {mobile && !allDayRow && shiftCount > 0 && (
                       <span className="calendar-day-shift" aria-hidden="true">
                         勤務
+                      </span>
+                    )}
+                    {!allDayRow && dayPaydays.length > 0 && (
+                      <span
+                        className={`calendar-payday${dayPaydays.every((p) => p.confirmed) ? ' is-confirmed' : ''}`}
+                        aria-hidden="true"
+                      >
+                        給
                       </span>
                     )}
                     <DayMoneyBadge
@@ -480,6 +492,21 @@ export function CalendarPage() {
             </button>
           )
         })}
+        {paydaysOn(paydays, date).length > 0 && (
+          <ul className="selected-paydays" aria-label="この日の給料日">
+            {paydaysOn(paydays, date).map((payday) => (
+              <li
+                key={`${payday.employerId}-${payday.confirmed}`}
+                className={payday.confirmed ? 'is-confirmed' : undefined}
+              >
+                {payday.employerName}の{paydayLabel(payday).replace(
+                  /）$/,
+                  payday.confirmed ? '）' : '・未確定）',
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
         <SelectedDayMoney money={money} date={date} events={current.items} />
         {mobile && (
           <Button

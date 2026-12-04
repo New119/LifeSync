@@ -10,6 +10,7 @@ import { yen } from '../transactions/transactionState'
 import { BulkShiftDialog } from './BulkShiftDialog'
 import { EmployerDialog } from './EmployerDialog'
 import { ShiftDialog, type ShiftSession } from './ShiftDialog'
+import { PayrollDialog, type PayrollSession } from './PayrollDialog'
 import { listEmployers, listShifts, payrollMonthly, workError } from './workApi'
 import {
   colorOf,
@@ -56,6 +57,9 @@ export function WorkPage() {
     useState<EmployerSession | null>(null)
   const [shiftSession, setShiftSession] = useState<ShiftSession | null>(null)
   const [bulk, setBulk] = useState(false)
+  const [payrollSession, setPayrollSession] = useState<PayrollSession | null>(
+    null,
+  )
   const [notice, setNotice] = useState('')
   const addShiftRef = useRef<HTMLButtonElement>(null)
   const addEmployerRef = useRef<HTMLButtonElement>(null)
@@ -180,25 +184,60 @@ export function WorkPage() {
                         {minutesLabel(period.work_minutes)}
                       </span>
                     </span>
-                    <span className="payroll-amount">
-                      <span className="estimate-badge">見込み</span>
-                      <strong>{yen(period.gross_yen)}</strong>
-                      <span className="muted">
-                        {period.commute_yen > 0 &&
-                          `給与${yen(period.wage_yen)}＋交通費${yen(period.commute_yen)}・`}
-                        支給予定日 {dayLabel(period.scheduled_pay_date)}
-                      </span>
-                      {period.status === 'awaiting_confirmation' && (
-                        <span className="payroll-due">
-                          支給予定日を過ぎています。実際の振込は家計簿に収入として記録してください。
+                    {period.status === 'confirmed' ? (
+                      <span className="payroll-amount">
+                        <span className="confirmed-badge">確定済み</span>
+                        <strong>
+                          {period.confirmed?.transaction
+                            ? yen(period.confirmed.transaction.amount_yen)
+                            : '収入なし'}
+                        </strong>
+                        <span className="muted">
+                          家計簿に記録済み・見込みは{yen(period.gross_yen)}
                         </span>
-                      )}
-                    </span>
+                      </span>
+                    ) : (
+                      <span className="payroll-amount">
+                        <span className="estimate-badge">見込み</span>
+                        <strong>{yen(period.gross_yen)}</strong>
+                        <span className="muted">
+                          {period.commute_yen > 0 &&
+                            `給与${yen(period.wage_yen)}＋交通費${yen(period.commute_yen)}・`}
+                          支給予定日 {dayLabel(period.scheduled_pay_date)}
+                        </span>
+                        {period.status === 'awaiting_confirmation' && (
+                          <span className="payroll-due">
+                            支給予定日を過ぎました。振込額を確認して記録してください。
+                          </span>
+                        )}
+                      </span>
+                    )}
+                    <Button
+                      className="payroll-open"
+                      variant={
+                        period.status === 'awaiting_confirmation'
+                          ? 'primary'
+                          : 'secondary'
+                      }
+                      onClick={() =>
+                        setPayrollSession({
+                          employerId: row.employer_id,
+                          employerName: row.name,
+                          periodStart: period.period_start,
+                        })
+                      }
+                    >
+                      {period.status === 'awaiting_confirmation'
+                        ? '確認して記録'
+                        : period.status === 'confirmed'
+                          ? '確定内容を見る'
+                          : '内訳を見る'}
+                    </Button>
                   </li>
                 )),
               )}
               <li className="payroll-total">
-                <span>合計（見込み）</span>
+                <span>未確定の合計（見込み）</span>
                 <strong>{yen(payroll.data.gross_yen)}</strong>
               </li>
             </ul>
@@ -328,7 +367,9 @@ export function WorkPage() {
                     }}
                     onClick={() => setShiftSession({ id: shift.id })}
                   >
-                    <span className="shift-label">勤務</span>
+                    <span className="shift-label">
+                      {shift.pay_period_id ? '確定済み' : '勤務'}
+                    </span>
                     <span>
                       <strong>{shiftTimeLabel(shift)}</strong>
                       <span className="muted">
@@ -367,6 +408,13 @@ export function WorkPage() {
             setNotice(warnings.length ? warningText(warnings, all) : '')
           }
           returnFocusRef={addShiftRef}
+        />
+      )}
+      {payrollSession && (
+        <PayrollDialog
+          key={`${payrollSession.employerId}-${payrollSession.periodStart}`}
+          session={payrollSession}
+          onClose={() => setPayrollSession(null)}
         />
       )}
       {bulk && (

@@ -3,7 +3,9 @@ import { DateTime } from 'luxon'
 import { isDate } from '../../lib/url-state'
 import type { Category } from '../../types/categories'
 import type {
+  LinkedPayPeriod,
   TransactionCreate,
+  TransactionDetail,
   TransactionList,
   TransactionPatch,
   TransactionQuery,
@@ -134,6 +136,40 @@ export async function getTransaction(id: string, signal?: AbortSignal) {
   )
   if (row.id !== id) throw new TransactionApiError(0)
   return row
+}
+function checkedPayPeriod(v: unknown): LinkedPayPeriod | null {
+  if (v === null) return null
+  if (
+    !isRecord(v) ||
+    !isUuid(v.id) ||
+    !isUuid(v.employer_id) ||
+    !integer(v.version) ||
+    v.version < 1 ||
+    typeof v.employer_name !== 'string' ||
+    !v.employer_name.trim() ||
+    [...v.employer_name].length > 60 ||
+    typeof v.period_start !== 'string' ||
+    !isDate(v.period_start) ||
+    typeof v.period_end !== 'string' ||
+    !isDate(v.period_end) ||
+    v.period_end < v.period_start
+  )
+    throw new TransactionApiError(0)
+  return v as unknown as LinkedPayPeriod
+}
+// Detail adds the confirmed pay period an income records (LS-27); null otherwise.
+export async function getTransactionDetail(
+  id: string,
+  signal?: AbortSignal,
+): Promise<TransactionDetail> {
+  const body = await request(`transactions/${encodeURIComponent(id)}`, 200, {
+    signal,
+  })
+  const row = checkedTransaction(body)
+  if (row.id !== id || !isRecord(body)) throw new TransactionApiError(0)
+  const payPeriod = checkedPayPeriod(body.pay_period ?? null)
+  if (payPeriod && row.kind !== 'income') throw new TransactionApiError(0)
+  return { ...row, pay_period: payPeriod }
 }
 export async function listTransactions(
   query: TransactionQuery,

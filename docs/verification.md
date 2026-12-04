@@ -543,3 +543,56 @@ remoteモードE2Eは一時SQLiteとダミー資格情報で、未ログイン�
 - **実機スマホでの入力確認**：Tailscaleのアカウント作成・PC/スマホへの導入・HTTPS証明書の有効化・`tailscale serve` は利用者の操作が必要なため未実施。READMEの手順で実施後、端末・OS・ブラウザ・入力した操作と、`tailscale serve` 経由でAPIに届くHost・接続元アドレスを本記録へ追記する。
 - WSL上のAPIへWindowsのTailscaleから中継する構成での接続元アドレス（`127.0.0.1` か）は未確認。異なる場合は接続を403で拒否する（安全側）ため、実機確認時に必要なら設定を見直す。
 - 実Safari・実機のスクリーンリーダー、パスワードマネージャー・認証アプリの自動入力は未確認。
+
+## LS-15・LS-16 検証記録（2026-12-04、Asia/Tokyo）
+
+Issue #15・#16 の最後の完了条件「仕様書に沿ったテストと未解決事項を記録する」の記録。対象はLS-16の画面までマージ済みの `main`（`6c5d644`）。実装はLS-15が #54（設計）・#55（バックエンド）・#56（画面）、LS-16が #57（設計）・#58（バックエンド）・#59（画面）。決定は `docs/decisions.md` の各節、設計は[カード設計書](LifeSync_card_payment_design.md)・[定期設計書](LifeSync_recurring_design.md)。本記録ではコードを変更していない。
+
+### 実行した検証
+
+| 検査 | 結果 |
+| --- | --- |
+| backend `ruff check` / `ruff format --check` / `mypy app` | 成功（53ソース） |
+| backend `pytest -q` | 569件成功（うち `test_cards.py`・`test_recurring.py` が70件、マイグレーション0006・0007の個別テスト2件） |
+| マイグレーション | `alembic heads` が `0007` の1つ。0006・0007の適用・ダウングレードで既存取引が変わらないことはpytestで確認 |
+| frontend lint / typecheck | 成功 |
+| Vitest（TZ=Asia/Tokyo / UTC / America/Los_Angeles） | 各258件成功（カード・定期関連の5ファイルで48件） |
+| Playwright localモード（Chromium、`--trace off`） | 88件成功（`cards.spec.ts`・`recurring.spec.ts` は390px・1440pxの各2件） |
+
+E2Eは、リポジトリが固定する `@playwright/test` 1.65.0 の同梱ブラウザが実行環境になかったため、設定ファイルを変えずに一時的な設定で `launchOptions.executablePath` だけを実行環境のChromium（158）に向けて実行した（一時設定はコミットしていない）。
+
+### 設計書8章・7章の代表ケースとの対応
+
+**LS-15（カード）**
+
+| 代表ケース | 確認したテスト |
+| --- | --- |
+| 締め日当日・翌日、末日締め、2月、31日払いの短い月、翌々月払い、年またぎ | `test_billing_rule`（11通り）、フロントの同じ規則 `cardBilling.test.ts` |
+| 11月購入・12月引き落としが12月の支出・予算・カテゴリに入る。カード未指定は購入日のまま | `test_card_expense_counts_in_withdrawal_month`、`test_0006_keeps_existing_card_expenses_and_downgrades_cleanly`、E2E `cards.spec.ts` |
+| 確定額・支払済みで集計が変わらない（二重計上なし） | `test_confirmed_amount_and_paid_never_counted`、E2E `cards.spec.ts` |
+| 請求の自動作成・自動削除、引き落とし日変更で計上月が追従 | `test_statement_list_and_detail`、`test_delete_transaction_detaches`、`test_withdrawal_change_moves_booking`、`test_delete_statement` |
+| 422・他人の404・競合409 | `test_card_validation`、`test_billing_month_override`、`test_card_owner_isolation`、`test_card_crud_and_archive`、`test_statement_patch_paid_and_amount` |
+| 支払方法・収入への変更・削除で請求から外れる。請求のあるカード削除は409 | `test_patch_to_cash_or_income_or_null_detaches`、`test_delete_transaction_detaches`、`test_card_name_unique_and_delete_with_statement` |
+| 家計簿の月合計と月次集計が一致、TZがずれない | `test_list_filters_by_booked_month_and_matches_summary`、Vitestを3つのTZで実行 |
+
+**LS-16（定期）**
+
+| 代表ケース | 確認したテスト |
+| --- | --- |
+| 31日・29日の2月・4月（月末へ丸め）、年またぎ、開始日・終了日の境界、今日が支払日 | `test_scheduled_date_clamps_to_month_end`、`test_due_months_boundaries` |
+| 自動記録の冪等性、停止中の月を再開後に記録しない、記録済みの月は定期の変更で変わらない | `test_auto_record_is_idempotent`、`test_auto_record_for_all_users`、`test_stop_and_resume_does_not_backfill`、`test_patch_applies_only_to_unrecorded_months` |
+| 取消で取引が消えスキップ、作り直されない。スキップの解除。家計簿での削除でスキップ | `test_cancel_deletes_transaction_and_skips`、`test_skip_and_record`、`test_record_skipped_due_month_creates_transaction`、`test_deleting_transaction_skips_month_and_links`、E2E `recurring.spec.ts` |
+| カード払いの定期が引き落とし月に計上され請求に1件だけ入る。収入の定期 | `test_card_recurring_books_in_withdrawal_month`、`test_income_template` |
+| 予定は集計・家計簿の合計に入らない。所有者・競合・入力検証 | `test_month_listing_states_and_totals`、`test_ownership`、`test_create_validation`、`test_delete_template`、`recurring.test.ts`（`plannedTotals`） |
+| 自動記録は実際に起動したアプリだけで動く | `test_only_served_app_auto_records` |
+
+### 発見
+
+- 今回の実行で失敗はなかった。E2E中にVite開発サーバーが `CalendarView.tsx` の動的importの失敗を1回ログに出したが、該当テストを含め全件成功した（開発サーバーの再読み込みと重なったものとみられ、再現は確認していない）。
+
+### 未解決事項・制限
+
+- **同時実行の自動記録**：同じ定期・同じ月の二重記録はDBの一意制約（`user_id, template_id, month`）で防ぎ、制約自体は `test_0007_recurring_constraints_and_downgrade_keep_transactions` で確認した。2つのプロセスが本当に同時に走るテストはない（SQLiteは書き込みが直列になるため）。PostgreSQLへ移行するLS-17で、並行実行時に一意制約違反がユーザー単位の巻き戻しと次回の再試行になることを確認する。
+- **自動記録はアプリが動いている間だけ**：PCを止めていた間の月は次の起動時にまとめて記録する（設計どおり）。起動しないかぎり記録されないことは利用者向けにREADMEで説明済み。
+- **暫定のまま利用者の確認を待つ点**（`docs/decisions.md`）：土日祝による引き落とし日の自動補正はしない（請求ごとに手動変更）、カード設定の変更は既存の請求を動かさない、金額が違った月の定期は家計簿の取引を直す。実際に使ってみて不便があれば見直す。
+- **未実施**：実機スマホ・Safari（WebKit）でのカード・定期の画面確認、スクリーンリーダーでの確認。E2EはChromiumの390px・1440pxのみ。

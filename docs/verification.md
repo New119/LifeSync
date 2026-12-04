@@ -626,3 +626,26 @@ PostgreSQLで初めて全テストを流し、9件が失敗した。テストの
 
 - 月次集計以外の複数SELECTの読み取りはREAD COMMITTEDのまま（`decisions.md`）。
 - 定期の自動記録を2プロセスで同時に走らせる確認は後続のPRで行う。
+
+## LS-17 移行ツール 検証記録（2026-12-04、Asia/Tokyo）
+
+| 実行 | 結果 |
+| --- | --- |
+| `tests/test_migrate_to_postgres.py`（PostgreSQL 16） | 9件成功 |
+| 手動リハーサル（ベンチマーク用の固定データ：取引10,001件・予定2,001件・2ユーザー） | リハーサル成功（約3秒、移行先は空のまま）→ 本番の移行成功 → 同じ移行先への2回目は「空ではありません」で失敗 |
+
+テストの移行元は、2ユーザーそれぞれが全17テーブルにデータを持つSQLite（APIで作成）。年越しの時刻付き予定・閏年前後の終日予定・最大金額999,999,999円・0円予算・カード払い・確定済みの給与とシフト休憩・自動記録された定期・ログイン情報とセッション・マイクロ秒付きのUTC時刻を含む。
+
+| 完了条件・検証項目（Issue #17） | 確認したテスト |
+| --- | --- |
+| 件数・UUID・日時・日付・整数金額・FKの一致 | `test_migrate_copies_everything_and_matches`（ツールの検査に加え、テスト側で全テーブルを主キー順に読み直して比較。PostgreSQLの日時が `timestamp with time zone` であること） |
+| 月別・カテゴリ別の合計の一致 | 同上（ツールの検査）と `test_apis_read_the_same_after_migration`（2ユーザーそれぞれで月次集計・家計簿・予定・予算・請求・定期・シフトのAPI応答が移行前後で同一） |
+| 認証の引継ぎ | 同上（移行後も同じパスワード＋コードでログインでき、セッションが残る） |
+| 失敗時に何も残らない（復旧） | `test_difference_rolls_back`（1件の金額を変えると検出して巻き戻し、メッセージにデータを含まない）、`test_refuses_non_empty_target_and_keeps_it`、`test_refuses_wrong_revisions_and_kinds` |
+| リハーサル・移行元を変えない | `test_rehearsal_rolls_back`、`test_source_is_not_modified` |
+
+### 未解決事項
+
+- 実データのバックアップのコピーでのリハーサルは未実施（Q-04により公開先が決まってから。New さんのPCで行う）。
+- PostgreSQLで書き込みを再開した後にSQLiteへ戻す手段はない（設計書4.1）。
+

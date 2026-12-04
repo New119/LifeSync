@@ -186,6 +186,29 @@ uv run alembic upgrade head   # 古いマイグレーション版のバックア
 - パスワードのハッシュと二段階認証のキーはDBに保存されるため、バックアップにも含まれます。バックアップはLS-13のとおり他人と共有しないでください。
 - APIをWSLで動かしWindowsのTailscaleから中継する構成を想定しています。つながらない場合は `tailscale serve status` の転送先が `http://127.0.0.1:8000` か、PCのブラウザで `http://127.0.0.1:8000/api/v1/health` が開けるかを確認してください。
 
+### PostgreSQLへの移行（LS-17）
+
+SQLiteのDBを空のPostgreSQLへ移し、両方が一致することを確かめるツールです。実データの移行は公開先が決まってから行います（LS-18）。それまでは `--rehearsal` で試すだけにしてください。手順の詳細と考え方は [設計書](docs/LifeSync_postgres_multiuser_design.md) の4章にあります。
+
+1. APIを止める（書き込みを止める）。
+2. `uv run python -m app.db.backup create` でバックアップを取り、`verify` で検査する。
+3. 空のPostgreSQLデータベースを用意し、マイグレーションを適用する。
+   ```sh
+   cd backend
+   DATABASE_URL=postgresql+psycopg://user:password@host:5432/lifesync uv run alembic upgrade head
+   ```
+4. まずリハーサル（検査まで行い、必ず巻き戻す）。問題なければ本番の移行。
+   ```sh
+   uv run python -m app.db.migrate_to_postgres --source ../data/lifesync.db --target postgresql+psycopg://user:password@host:5432/lifesync --rehearsal
+   uv run python -m app.db.migrate_to_postgres --source ../data/lifesync.db --target postgresql+psycopg://user:password@host:5432/lifesync --report ../data/migration-report.json
+   ```
+5. `.env` の `DATABASE_URL` をPostgreSQLに変えて起動し、画面で件数と今月の集計を確認する。
+
+- 移行元のSQLiteは読み取り専用で開き、変更しません。移行先は1つのトランザクションで書き、全テーブルの件数・ID・全列の値と、月別の収入/支出・カテゴリ別支出・カードの請求・予算の合計が両方で一致したときだけ確定します。合わなければ巻き戻し、移行先は空のままです。
+- 移行先が空でない、どちらかのマイグレーション版が最新でない場合は何もせずに失敗します。
+- **元に戻す**：APIを止め、`DATABASE_URL` を元のSQLiteへ戻して起動します。PostgreSQLで書き込みを再開した後に戻すと、その後の書き込みは失われます（逆向きの移行はありません）。
+- 報告のJSONは件数・合計・ハッシュだけで、メモや名前などは含みません。パスワードを含むURLをシェルの履歴に残したくない場合は、環境変数に入れて `--target "$TARGET_URL"` のように渡してください。
+
 ### 共通UI基盤（LS-08）
 
 `/`（ホーム）、`/calendar`（カレンダー）、`/transactions`（家計簿）、`/budget`（予算）を再読込なしで移動できます。不明なURLは共通404からホームへ戻れます。4画面から予定・収支・月次集計・予算を利用できます。API接続確認は共通フッターに表示します。

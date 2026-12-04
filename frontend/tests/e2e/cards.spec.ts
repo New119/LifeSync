@@ -73,7 +73,7 @@ for (const width of [390, 1440]) {
       await cardDialog.getByLabel('引き落とし日').selectOption('10')
       await cardDialog.getByRole('button', { name: '保存', exact: true }).click()
       await expect(cardDialog).toBeHidden()
-      await expect(page.getByText('15日締め・翌月10日引き落とし').first()).toBeVisible()
+      await expect(page.getByText('15日締め・翌月10日引き落とし').filter({ visible: true }).first()).toBeVisible()
 
       // 2. Record a card purchase on 8/20: closes 9/15, withdrawn 10/10.
       await page.goto('/transactions?month=2017-08')
@@ -95,7 +95,7 @@ for (const width of [390, 1440]) {
       // 3. Not in August; in October with the withdrawal label.
       await expect(page.getByText(note)).toHaveCount(0)
       await page.goto('/transactions?month=2017-10')
-      await expect(page.getByText(`${name}・10月10日引き落とし`).first()).toBeVisible()
+      await expect(page.getByText(`${name}・10月10日引き落とし`).filter({ visible: true }).first()).toBeVisible()
       await noHorizontalScroll(page)
       const october = await (
         await request.get('/api/v1/summaries/monthly?month=2017-10')

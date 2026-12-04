@@ -22,6 +22,7 @@ from app.db.session import create_db_engine
 from app.main import create_app
 from app.models import Category, Employer
 from app.schemas.employers import pay_after_closing
+from tests.dbutil import database_url
 
 OWNER = UUID("342feaa7-05c5-4102-9d44-48b4d31117d0")
 OTHER = UUID("8063ee2b-b61f-4fc1-b0dc-073072dc3482")
@@ -94,7 +95,7 @@ def make_app(url, owner=OWNER):
 
 @pytest.fixture
 def api(tmp_path):
-    url = f"sqlite:///{tmp_path / 'employers.db'}"
+    url = database_url(tmp_path, "employers.db")
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     config.attributes["database_url"] = url
     command.upgrade(config, "head")

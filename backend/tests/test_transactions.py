@@ -1,14 +1,17 @@
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Event
 from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import event as sa_event
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
     SessionDependency,
@@ -22,6 +25,7 @@ from app.db.seed import initialize
 from app.db.session import create_db_engine
 from app.main import create_app
 from app.models import Category, Transaction
+from tests.dbutil import add_failing_trigger, database_url
 
 OWNER = UUID("342feaa7-05c5-4102-9d44-48b4d31117d0")
 OTHER = UUID("8063ee2b-b61f-4fc1-b0dc-073072dc3482")
@@ -48,7 +52,7 @@ def make_app(url, owner=OWNER):
 @pytest.fixture
 def api(tmp_path, monkeypatch):
     monkeypatch.setattr(clock, "now_utc", lambda: datetime(2026, 11, 12, 15, tzinfo=UTC))
-    url = f"sqlite:///{tmp_path / 'transactions.db'}"
+    url = database_url(tmp_path, "transactions.db")
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     config.attributes["database_url"] = url
     command.upgrade(config, "head")
@@ -592,9 +596,8 @@ def test_second_write_failure_rolls_back_claim(api):
     client, engine, _, _ = api
     row = create(api)
     with engine.begin() as c:
-        c.exec_driver_sql(
-            "CREATE TRIGGER reject_note BEFORE UPDATE ON transactions WHEN NEW.note='injected' "
-            "BEGIN SELECT RAISE(ABORT,'test'); END"
+        add_failing_trigger(
+            c, "reject_note", "BEFORE UPDATE", "transactions", "NEW.note = 'injected'"
         )
     response = client.patch(f"{URL}/{row['id']}", json={"expected_version": 1, "note": "injected"})
     error(response, 409)
@@ -698,3 +701,52 @@ def test_patch_category_date_amount_recomputes_filtered_totals(api):
     assert listing(api).json()["total"] == 0
     assert listing(api, month="2026-10", category_id=api[3]["second"]).json()["expense_yen"] == 800
     assert totals(api, identifier) == (800, 1)
+
+
+@pytest.mark.parametrize("first", ["link", "delete"])
+def test_link_and_event_delete_in_both_orders(api, first):
+    """LS-17: whichever of the two commits first, the event is deleted, no transaction keeps a
+    link to it, and the link either succeeds before the delete (then unlinked) or fails 404.
+    The first request is held just before its commit while the second one starts."""
+    client, engine, url, _ = api
+    identifier = event(api)
+    holding, release = Event(), Event()
+    armed = [True]
+
+    def hold(session):
+        if armed[0]:
+            armed[0] = False
+            holding.set()
+            release.wait(timeout=10)
+
+    def link():
+        with TestClient(make_app(url), base_url="http://127.0.0.1", client=PEER) as contender:
+            return contender.post(URL, json=payload(api, event_id=identifier))
+
+    def drop():
+        with TestClient(make_app(url), base_url="http://127.0.0.1", client=PEER) as contender:
+            return contender.delete(
+                f"{EVENTS}/{identifier}",
+                params={"expected_version": 1},
+                headers={"Content-Type": "application/json"},
+            )
+
+    order = [link, drop] if first == "link" else [drop, link]
+    sa_event.listen(Session, "before_commit", hold)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            leading = pool.submit(order[0])
+            assert holding.wait(timeout=10)
+            following = pool.submit(order[1])
+            time.sleep(0.5)  # Let the second request reach its lock wait.
+            assert not following.done()
+            release.set()
+            results = {order[0]: leading.result(), order[1]: following.result()}
+    finally:
+        sa_event.remove(Session, "before_commit", hold)
+    linked, deleted = results[link], results[drop]
+    assert deleted.status_code == 204, deleted.text
+    assert linked.status_code == (201 if first == "link" else 404), linked.text
+    with engine.connect() as c:
+        rows = c.execute(select(Transaction.event_id)).all()
+    assert rows == ([(None,)] if first == "link" else [])

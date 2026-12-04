@@ -43,6 +43,52 @@ jobs:
           uv run python -m app.db.seed
           uv run python -m app.db.seed
 
+  backend-postgres:
+    # LS-17: the same suites and the migration CLI on PostgreSQL (each test gets a fresh database).
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: lifesync
+          POSTGRES_PASSWORD: lifesync-ci
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lifesync"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      LIFESYNC_TEST_POSTGRES_URL: postgresql+psycopg://lifesync:lifesync-ci@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.8'
+      - run: uv sync --locked
+      - run: uv run pytest
+      - name: Migration and initialization CLI
+        env:
+          DATABASE_URL: postgresql+psycopg://lifesync:lifesync-ci@127.0.0.1:5432/postgres
+          LOCAL_USER_ID: 342feaa7-05c5-4102-9d44-48b4d31117d0
+        run: |
+          uv run alembic upgrade head
+          uv run alembic current
+          uv run alembic check
+          uv run python -m app.db.seed
+          uv run python -m app.db.seed
+          uv run alembic downgrade base
+          uv run alembic upgrade head
+          uv run alembic check
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

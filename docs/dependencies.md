@@ -53,3 +53,9 @@
 追加・更新した依存はない。既存FullCalendar 6.1.22（core/react/daygrid/timegrid/interaction/luxon3）、Luxon 3.7.2、React 19.3.1、React Router 7.18.5を維持する。v7とPremiumは使わない。
 
 [公式v6 Luxon資料](https://legacy.fullcalendar.io/v6/luxon)と[datesSet](https://legacy.fullcalendar.io/v6/datesSet)に従い、名前付きAsia/Tokyo、表示範囲の排他的終了、日本語/月曜始まりを設定した。v6 React接続はportal更新時にflushSyncを使用するため、gotoDate/changeViewはReactのcommit外のフレームへ予約して警告を避ける。FullCalendarの描画部分をReact.lazy/Suspenseへ分け、読込失敗は境界コンポーネントで安全な再読み込み案内へ変換する。
+
+## LS-17の追加依存（2026-12-04）
+
+- `psycopg[binary]` **3.3.9**（`psycopg` と `psycopg-binary`、いずれも LGPL-3.0-only）をバックエンドの直接依存に追加し、`uv.lock` へ固定。SQLAlchemy 2系の `postgresql+psycopg://` 方言で使うPostgreSQLドライバ。[SQLAlchemyのpsycopg方言](https://docs.sqlalchemy.org/en/20/dialects/postgresql.html#module-sqlalchemy.dialects.postgresql.psycopg)を確認した。
+- binary版はlibpq・OpenSSLなどを同梱したwheelで、PCにPostgreSQLのクライアントを入れなくても動く。LGPLのライブラリを改変せずに動的に読み込むだけで、LifeSync自体のライセンスには影響しない（配布する場合はライセンス表示を同梱する）。
+- 検証はPostgreSQL **16**（ローカルとCIの `postgres:16` コンテナ）。SQLiteの利用・既定値は変わらない（`DATABASE_URL` 省略時はこれまでどおり `data/lifesync.db`）。

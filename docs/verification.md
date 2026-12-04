@@ -596,3 +596,33 @@ E2Eは、リポジトリが固定する `@playwright/test` 1.65.0 の同梱ブ�
 - **自動記録はアプリが動いている間だけ**：PCを止めていた間の月は次の起動時にまとめて記録する（設計どおり）。起動しないかぎり記録されないことは利用者向けにREADMEで説明済み。
 - **暫定のまま利用者の確認を待つ点**（`docs/decisions.md`）：土日祝による引き落とし日の自動補正はしない（請求ごとに手動変更）、カード設定の変更は既存の請求を動かさない、金額が違った月の定期は家計簿の取引を直す。実際に使ってみて不便があれば見直す。
 - **未実施**：実機スマホ・Safari（WebKit）でのカード・定期の画面確認、スクリーンリーダーでの確認。E2EはChromiumの390px・1440pxのみ。
+
+## LS-17 PostgreSQL対応 検証記録（2026-12-04、Asia/Tokyo）
+
+移行ツール・ユーザー登録は後続のPR。ここではアプリとマイグレーションがPostgreSQLで動くことを確認した。
+
+| 実行 | 結果 |
+| --- | --- |
+| ruff check / ruff format --check / mypy | 合格 |
+| pytest（SQLite） | 571件成功 |
+| pytest（PostgreSQL 16、`LIFESYNC_TEST_POSTGRES_URL`） | 569件成功、2件スキップ（SQLiteの保存形式を見る小数金額のDB単体テスト。`decisions.md` 参照） |
+| マイグレーションCLI（PostgreSQL 16）：upgrade head・current・check・seed 2回・downgrade base・upgrade head・check | 合格 |
+| Playwright localモード（Chromium、`--trace off`） | 88件成功 |
+| Playwright remoteモード（ビルド後） | 2件成功 |
+| Vitest | 未実施（フロントの変更なし） |
+
+E2Eは、固定の `@playwright/test` 1.65.0 の同梱ブラウザが実行環境になかったため、一時的な設定で `executablePath` だけを実行環境のChromiumに向けた（一時設定はコミットしていない）。E2EのAPIはこれまでどおりSQLite。
+
+### 発見と対応
+
+PostgreSQLで初めて全テストを流し、9件が失敗した。テストの書き方がSQLite専用だったもの（SQLiteのトリガー構文・`PRAGMA`・`sqlite_master`・保存文字列の比較・真偽値の0/1）は両方で動く形にし、次の4点はアプリ側を直した。
+
+- **予定削除と紐付けの同時実行**：削除が外部キー違反の409になり、予定が残った。紐付け時に予定を共有ロックするよう修正。`test_link_and_event_delete_in_both_orders`（どちらが先に確定する場合も、修正前はPostgreSQLで失敗することを確認）と既存の競合テスト2件で確認。
+- **月次集計の読取一貫性**：PostgreSQLの既定（READ COMMITTED）ではSELECTごとに時点が変わる。REPEATABLE READで読むよう修正し、`test_real_snapshot_with_commits_between_selects` をPostgreSQLでも実行（修正を外すと失敗することを確認）。
+- **未初期化DB**：テーブルがないと500になった。SQLiteと同じ503に修正（`test_uninitialized_database_and_health`）。
+- **マイグレーション0005のdowngrade**：PostgreSQLでは削除順のため失敗した。順序を修正（`test_0005_downgrade_keeps_income_and_shifts`、`test_empty_database_and_migration_reproduction`）。
+
+### 未解決事項
+
+- 月次集計以外の複数SELECTの読み取りはREAD COMMITTEDのまま（`decisions.md`）。
+- 定期の自動記録を2プロセスで同時に走らせる確認は後続のPRで行う。

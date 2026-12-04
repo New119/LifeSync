@@ -9,15 +9,46 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from sqlalchemy import func, inspect, select, text
-from sqlalchemy.exc import IntegrityError, StatementError
+from sqlalchemy.exc import DataError, IntegrityError, StatementError
 
 from app.db.base import Base
 from app.db.seed import initialize
 from app.db.session import create_db_engine, session_factory
 from app.models import Budget, Category, Event, Transaction, User
+from tests.dbutil import database_url, on_postgres
 
 OWNER = UUID("342feaa7-05c5-4102-9d44-48b4d31117d0")
 OTHER = UUID("8063ee2b-b61f-4fc1-b0dc-073072dc3482")
+
+
+# PostgreSQL's integer column itself stores only integers; a float parameter is cast (rounded)
+# by the server, so the SQLite CHECK on fractional values has no PostgreSQL counterpart. The API
+# rejects non-integer amounts (422) before any SQL.
+SQLITE_ONLY = pytest.mark.skipif(on_postgres(), reason="SQLite storage-class check")
+
+
+def schema_dump(c):
+    if c.dialect.name == "sqlite":
+        return c.execute(
+            text(
+                "SELECT name, sql FROM sqlite_master WHERE type IN ('table','index') ORDER BY name"
+            )
+        ).all()
+    return c.execute(
+        text(
+            "SELECT tablename, indexdef FROM pg_indexes WHERE schemaname = 'public' "
+            "UNION ALL SELECT conrelid::regclass::text, pg_get_constraintdef(oid) "
+            "FROM pg_constraint WHERE connamespace = 'public'::regnamespace "
+            "UNION ALL SELECT table_name || '.' || column_name, data_type || ' ' || is_nullable "
+            "FROM information_schema.columns WHERE table_schema = 'public' ORDER BY 1, 2"
+        )
+    ).all()
+
+
+def foreign_key_violations(c):
+    if c.dialect.name == "sqlite":
+        return c.execute(text("PRAGMA foreign_key_check")).all()
+    return []  # PostgreSQL enforces every foreign key at write time; none can be violated.
 
 
 def migration_config(url):
@@ -28,7 +59,7 @@ def migration_config(url):
 
 @pytest.fixture
 def database(tmp_path):
-    url = f"sqlite:///{tmp_path / 'isolated.db'}"
+    url = database_url(tmp_path, "isolated.db")
     config = migration_config(url)
     command.upgrade(config, "head")
     engine = create_db_engine(url)
@@ -62,7 +93,7 @@ def event_values(**changes):
 def test_empty_database_and_migration_reproduction(tmp_path):
     schemas = []
     for filename in ["one.db", "two.db"]:
-        url = f"sqlite:///{tmp_path / filename}"
+        url = database_url(tmp_path, filename)
         engine = create_db_engine(url)
         assert inspect(engine).get_table_names() == []
         config = migration_config(url)
@@ -70,14 +101,7 @@ def test_empty_database_and_migration_reproduction(tmp_path):
         command.upgrade(config, "head")
         with engine.connect() as c:
             assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0007"
-            schemas.append(
-                c.execute(
-                    text(
-                        "SELECT name, sql FROM sqlite_master "
-                        "WHERE type IN ('table','index') ORDER BY name"
-                    )
-                ).all()
-            )
+            schemas.append(schema_dump(c))
             assert compare_metadata(MigrationContext.configure(c), Base.metadata) == []
         assert set(inspect(engine).get_table_names()) == {
             "users",
@@ -154,7 +178,11 @@ def test_schema_contract(database):
         assert len(inspector.get_check_constraints(table)) >= 3
     uniques = {tuple(x["column_names"]) for x in inspector.get_unique_constraints("categories")}
     assert uniques == {("user_id", "id"), ("user_id", "kind", "name")}
-    assert {tuple(x["column_names"]) for x in inspector.get_indexes("events")} == {
+    assert {
+        tuple(x["column_names"])
+        for x in inspector.get_indexes("events")
+        if "duplicates_constraint" not in x  # PostgreSQL lists unique constraints' indexes
+    } == {
         ("user_id", "start_at"),
         ("user_id", "start_date"),
     }
@@ -221,6 +249,18 @@ def test_seed_is_idempotent_and_preserves_existing_data(database):
 
 def test_each_connection_has_foreign_keys_and_timeout(database):
     engine, _ = database
+    if engine.dialect.name == "postgresql":
+        with engine.connect() as one, engine.connect() as two:
+            for c in [one, two]:
+                assert c.scalar(text("SHOW lock_timeout")) == "5s"
+                assert c.scalar(text("SHOW timezone")) == "UTC"
+                with pytest.raises(IntegrityError):  # Foreign keys are always enforced.
+                    c.execute(
+                        Category.__table__.insert().values(
+                            user_id=str(uuid4()), kind="expense", name="食費", sort_order=0
+                        )
+                    )
+        return
     with engine.connect() as one, engine.connect() as two:
         for c in [one, two]:
             assert c.scalar(text("PRAGMA foreign_keys")) == 1
@@ -277,10 +317,11 @@ def test_utc_round_trip_and_raw_storage(database):
         assert event.start_at == datetime(2026, 10, 31, 15, tzinfo=UTC)
         assert event.created_at.tzinfo == UTC
     with engine.connect() as c:
-        assert (
-            c.scalar(text("SELECT start_at FROM events WHERE id=:id"), {"id": event_id})
-            == "2026-10-31 15:00:00.000000"
-        )
+        stored = c.scalar(text("SELECT start_at FROM events WHERE id=:id"), {"id": event_id})
+        if c.dialect.name == "sqlite":
+            assert stored == "2026-10-31 15:00:00.000000"
+        else:  # timestamp with time zone, read back in UTC (LS-17)
+            assert stored == datetime(2026, 10, 31, 15, tzinfo=UTC)
     with pytest.raises(StatementError), engine.begin() as c:
         c.execute(
             Event.__table__.insert().values(
@@ -329,7 +370,7 @@ def test_event_constraints(database, changes):
         c.execute(Event.__table__.insert().values(**values))
 
 
-@pytest.mark.parametrize("amount", [-1, 0, 1.5, 1000000000])
+@pytest.mark.parametrize("amount", [-1, 0, pytest.param(1.5, marks=SQLITE_ONLY), 1000000000])
 def test_transaction_amount_constraints(database, amount):
     engine, _ = database
     with pytest.raises(IntegrityError), engine.begin() as c:
@@ -350,7 +391,7 @@ def test_transaction_amount_constraints(database, amount):
     [
         {"month_start": date(2026, 11, 2)},
         {"amount_yen": -1},
-        {"amount_yen": 0.5},
+        pytest.param({"amount_yen": 0.5}, marks=SQLITE_ONLY),
         {"amount_yen": 1000000000},
     ],
 )
@@ -404,7 +445,8 @@ def test_category_constraints(database, changes):
     engine, _ = database
     values = dict(user_id=str(OWNER), kind="expense", name="追加カテゴリ", sort_order=9)
     values.update(changes)
-    with pytest.raises(IntegrityError), engine.begin() as c:
+    # PostgreSQL rejects an over-long varchar by its type (DataError) before the CHECK.
+    with pytest.raises((IntegrityError, DataError)), engine.begin() as c:
         c.execute(Category.__table__.insert().values(**values))
 
 
@@ -474,7 +516,7 @@ def test_settings_use_stable_path_and_validate_uuid(monkeypatch, tmp_path):
 
 
 def test_0003_adds_part_time_category_to_existing_data(tmp_path):
-    url = f"sqlite:///{tmp_path / 'existing.db'}"
+    url = database_url(tmp_path, "existing.db")
     config = migration_config(url)
     command.upgrade(config, "0002")
     engine = create_db_engine(url)
@@ -539,14 +581,17 @@ def test_0003_adds_part_time_category_to_existing_data(tmp_path):
         raw = session.execute(
             text("SELECT created_at FROM categories WHERE id = :id"), {"id": added.id}
         ).scalar_one()
-        assert "+" not in raw and raw.count(":") == 2
+        if engine.dialect.name == "sqlite":
+            assert "+" not in raw and raw.count(":") == 2
+        else:
+            assert raw == added.created_at
     assert income(OTHER) == other_before
     initialize(engine, OWNER)
     initialize(engine, OTHER)
     assert income(OWNER) == mine and income(OTHER) == other_before
     with engine.connect() as c:
         assert c.scalar(select(func.sum(Transaction.amount_yen))) == 50000
-        assert c.execute(text("PRAGMA foreign_key_check")).all() == []
+        assert foreign_key_violations(c) == []
 
     # Downgrade refuses while a transaction uses バイト収入 and changes nothing.
     with engine.begin() as c:
@@ -567,7 +612,7 @@ def test_0003_adds_part_time_category_to_existing_data(tmp_path):
 
 def test_0005_downgrade_keeps_income_and_shifts(tmp_path):
     """Undoing 0005 drops confirmations only; the income and the shifts stay (README)."""
-    url = f"sqlite:///{tmp_path / 'confirmed.db'}"
+    url = database_url(tmp_path, "confirmed.db")
     config = migration_config(url)
     command.upgrade(config, "head")
     engine = create_db_engine(url)
@@ -583,8 +628,8 @@ def test_0005_downgrade_keeps_income_and_shifts(tmp_path):
                 "night_premium_enabled, holiday_weekdays, overtime_enabled, commute_mode, "
                 "closing_day, pay_month_offset, pay_day, rounding_mode, "
                 "default_income_category_id, is_archived, note, created_at, updated_at, "
-                "version) VALUES (:id, :u, 'A', 'teal', 1200, 0, '', 0, 'none', 31, 1, 25, "
-                "'half_up', :c, 0, '', :n, :n, 1)"
+                "version) VALUES (:id, :u, 'A', 'teal', 1200, FALSE, '', FALSE, 'none', 31, 1, "
+                "25, 'half_up', :c, FALSE, '', :n, :n, 1)"
             ),
             {"id": ids["employer"], "u": owner, "c": category, "n": stamp},
         )
@@ -593,7 +638,7 @@ def test_0005_downgrade_keeps_income_and_shifts(tmp_path):
                 "INSERT INTO shifts (id, user_id, employer_id, start_at, end_at, work_date, "
                 "hourly_wage_yen, break_minutes, is_holiday, note, created_at, updated_at, "
                 "version) VALUES (:id, :u, :e, '2026-11-10 01:00:00.000000', "
-                "'2026-11-10 06:00:00.000000', '2026-11-10', 1200, 0, 0, '', :n, :n, 1)"
+                "'2026-11-10 06:00:00.000000', '2026-11-10', 1200, 0, FALSE, '', :n, :n, 1)"
             ),
             {"id": ids["shift"], "u": owner, "e": ids["employer"], "n": stamp},
         )
@@ -651,14 +696,14 @@ def test_0005_downgrade_keeps_income_and_shifts(tmp_path):
         assert not {"pay_periods", "pay_period_shifts"} & tables
         assert c.scalar(text("SELECT amount_yen FROM transactions")) == 5400
         assert c.scalar(text("SELECT count(*) FROM shifts")) == 1
-        assert c.execute(text("PRAGMA foreign_key_check")).all() == []
+        assert foreign_key_violations(c) == []
     command.upgrade(config, "head")
     engine.dispose()
 
 
 def test_0006_keeps_existing_card_expenses_and_downgrades_cleanly(tmp_path):
     """0006 only adds tables: an existing card expense keeps its purchase date (C-04)."""
-    url = f"sqlite:///{tmp_path / 'cards.db'}"
+    url = database_url(tmp_path, "cards.db")
     config = migration_config(url)
     command.upgrade(config, "0005")
     engine = create_db_engine(url)
@@ -685,7 +730,7 @@ def test_0006_keeps_existing_card_expenses_and_downgrades_cleanly(tmp_path):
             text(
                 "INSERT INTO credit_cards (id, user_id, name, closing_day, "
                 "payment_month_offset, payment_day, is_archived, created_at, updated_at, "
-                "version) VALUES (:id, :u, 'Card', 15, 1, 10, 0, :n, :n, 1)"
+                "version) VALUES (:id, :u, 'Card', 15, 1, 10, FALSE, :n, :n, 1)"
             ),
             {"id": ids["card"], "u": owner, "n": stamp},
         )
@@ -725,14 +770,14 @@ def test_0006_keeps_existing_card_expenses_and_downgrades_cleanly(tmp_path):
         tables = set(inspect(engine).get_table_names())
         assert not {"credit_cards", "card_statements", "card_statement_items"} & tables
         assert [tuple(row) for row in c.execute(text("SELECT * FROM transactions"))] == before
-        assert c.execute(text("PRAGMA foreign_key_check")).all() == []
+        assert foreign_key_violations(c) == []
     command.upgrade(config, "head")
     engine.dispose()
 
 
 def test_0007_recurring_constraints_and_downgrade_keep_transactions(tmp_path):
     """0007 only adds tables; undoing it keeps the transactions it recorded (README)."""
-    url = f"sqlite:///{tmp_path / 'recurring.db'}"
+    url = database_url(tmp_path, "recurring.db")
     config = migration_config(url)
     command.upgrade(config, "0006")
     engine = create_db_engine(url)
@@ -791,6 +836,6 @@ def test_0007_recurring_constraints_and_downgrade_keep_transactions(tmp_path):
         tables = set(inspect(engine).get_table_names())
         assert not {"recurring_templates", "recurring_occurrences"} & tables
         assert c.scalar(text("SELECT amount_yen FROM transactions")) == 80000
-        assert c.execute(text("PRAGMA foreign_key_check")).all() == []
+        assert foreign_key_violations(c) == []
     command.upgrade(config, "head")
     engine.dispose()

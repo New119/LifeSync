@@ -18,7 +18,7 @@ EXPENSE_CATEGORIES = (
     "通信/サブスク",
     "その他支出",
 )
-INCOME_CATEGORIES = ("給与", "その他収入")
+INCOME_CATEGORIES = ("給与", "バイト収入", "その他収入")
 
 
 def initialize(engine: Engine, user_id: UUID) -> None:

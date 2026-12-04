@@ -37,10 +37,10 @@ def client_for(path: Path, owner: UUID = OWNER) -> TestClient:
     return TestClient(app, base_url="http://127.0.0.1", client=PEER)
 
 
-def migrate(path: Path) -> None:
+def migrate(path: Path, revision: str = "head") -> None:
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     config.attributes["database_url"] = f"sqlite:///{path}"
-    command.upgrade(config, "head")
+    command.upgrade(config, revision)
 
 
 @pytest.fixture
@@ -93,6 +93,17 @@ def source(tmp_path, monkeypatch):
                 },
             )
             assert response.status_code == 201, response.text
+        response = client.post(
+            "/api/v1/employers",
+            json={
+                "name": "勤務先A",
+                "hourly_wage_yen": 1200,
+                "closing_day": 31,
+                "pay_month_offset": 1,
+                "pay_day": 25,
+            },
+        )
+        assert response.status_code == 201, response.text
         for month, amount in [("2026-11", 30000), ("2026-10", 0)]:
             response = client.put(
                 f"/api/v1/budgets/{month}", json={"amount_yen": amount, "expected_version": None}
@@ -137,10 +148,11 @@ def test_backup_restore_round_trip_keeps_counts_totals_and_fk(source, tmp_path):
     assert manifest["file"] == result.path.name
     assert manifest["summary"]["counts"] == {
         "users": 2,
-        "categories": 20,
+        "categories": 22,
         "events": 1,
         "transactions": 5,
         "budgets": 2,
+        "employers": 1,
     }
     assert manifest["summary"]["linked_transactions"] == [2, 2000]
     if os.name == "posix":
@@ -336,3 +348,35 @@ def test_cli_create_verify_restore_and_errors(source, tmp_path, monkeypatch, cap
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'missing.db'}")
     assert main(["create"]) == 1
     assert "見つかりません" in capsys.readouterr().err
+
+
+def test_backup_from_older_revision_without_employers_still_restores(tmp_path):
+    """A 0002 backup (before LS-24) keeps its manifest summary and restores for upgrade."""
+    path = tmp_path / "old.db"
+    migrate(path, "0002")
+    with closing(sqlite3.connect(path)) as c:
+        c.execute(
+            "INSERT INTO users (id, display_name, timezone, currency, created_at, updated_at, "
+            "version) VALUES (?, 'u', 'Asia/Tokyo', 'JPY', '2026-11-01 00:00:00', "
+            "'2026-11-01 00:00:00', 1)",
+            (str(OWNER),),
+        )
+        c.commit()
+    result = create_backup(path, tmp_path / "backups", now=NOW)
+    assert set(result.summary["counts"]) == {
+        "users",
+        "categories",
+        "events",
+        "transactions",
+        "budgets",
+    }
+    assert result.summary["revision"] == "0002"
+    assert verify_backup(result.path) == result.summary
+    outcome = restore_backup(result.path, tmp_path / "restored.db")
+    assert outcome.needs_upgrade and outcome.summary == result.summary
+    migrate(tmp_path / "restored.db")
+    upgraded = create_backup(tmp_path / "restored.db", tmp_path / "after", now=NOW).summary
+    assert upgraded["revision"] == "0003" and upgraded["counts"]["employers"] == 0
+    assert upgraded["counts"]["categories"] == 1  # バイト収入 added for the restored user
+    assert "勤務先" not in backup_module.describe(result.summary)
+    assert "勤務先0" in backup_module.describe(upgraded)

@@ -44,7 +44,7 @@ def test_owned_categories_and_stable_sort(api):
     response = client.get(URL)
     assert response.status_code == 200
     items = response.json()["items"]
-    assert len(items) == 10
+    assert len(items) == 11
     with engine.connect() as connection:
         expected = list(
             connection.scalars(
@@ -60,13 +60,15 @@ def test_owned_categories_and_stable_sort(api):
     assert client.get(URL).json() == response.json()
 
 
-@pytest.mark.parametrize(("kind", "count"), [("income", 2), ("expense", 8)])
+@pytest.mark.parametrize(("kind", "count"), [("income", 3), ("expense", 8)])
 def test_kind_filter(api, kind, count):
     response = api[0].get(URL, params={"kind": kind})
     assert response.status_code == 200
     items = response.json()["items"]
     assert len(items) == count and all(item["kind"] == kind for item in items)
     assert [item["sort_order"] for item in items] == sorted(item["sort_order"] for item in items)
+    if kind == "income":
+        assert [item["name"] for item in items] == ["給与", "バイト収入", "その他収入"]
 
 
 @pytest.mark.parametrize("query", [{"kind": "bad"}, {"user_id": str(OTHER)}, {"offset": 0}])

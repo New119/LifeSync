@@ -3,10 +3,13 @@ import { useCallback, useId, useState, useRef, type RefObject } from 'react'
 import { Dialog } from '../../components/ui/Dialog'
 import { Button } from '../../components/ui/Form'
 import type { EventDetail } from '../../types/events'
-import type { TransactionKind } from '../../types/transactions'
+import type {
+  LinkedPayPeriod,
+  TransactionKind,
+} from '../../types/transactions'
 import {
   deleteTransaction,
-  getTransaction,
+  getTransactionDetail,
   listCategories,
   saveTransaction,
   transactionError,
@@ -18,6 +21,11 @@ import {
   yen,
 } from './transactionState'
 import { TransactionForm } from './TransactionForm'
+const monthDay = (date: string) =>
+  `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日`
+function payPeriodLabel(period: LinkedPayPeriod) {
+  return `${period.employer_name}の給与（${monthDay(period.period_start)}〜${monthDay(period.period_end)}勤務分）`
+}
 export interface TransactionSession {
   id?: string
   kind?: TransactionKind
@@ -47,7 +55,7 @@ export function TransactionDialog({
   const load = useCallback(
     (signal: AbortSignal) =>
       session.id
-        ? getTransaction(session.id, signal)
+        ? getTransactionDetail(session.id, signal)
         : Promise.resolve(undefined),
     [session.id],
   )
@@ -166,20 +174,28 @@ export function TransactionDialog({
         categories.data &&
         record.status === 'success' &&
         (editing ? (
-          <TransactionForm
-            key={row?.version ?? 'new'}
-            id={formId}
-            row={row}
-            kind={session.kind}
-            event={event}
-            categories={categories.data}
-            allowEventChange={!event}
-            onState={setForm}
-            onSaved={(next, previous) => {
-              void transactionsChanged(previous, next)
-              onClose()
-            }}
-          />
+          <>
+            {row?.pay_period && (
+              <p className="pay-period-link">
+                {payPeriodLabel(row.pay_period)}
+              </p>
+            )}
+            <TransactionForm
+              key={row?.version ?? 'new'}
+              id={formId}
+              row={row}
+              kind={session.kind}
+              event={event}
+              categories={categories.data}
+              allowEventChange={!event}
+              lockKind={Boolean(row?.pay_period)}
+              onState={setForm}
+              onSaved={(next, previous) => {
+                void transactionsChanged(previous, next)
+                onClose()
+              }}
+            />
+          </>
         ) : (
           row && (
             <>
@@ -191,6 +207,11 @@ export function TransactionDialog({
                 {categories.data.find((c) => c.id === row.category_id)?.name}・
                 {paymentLabels[row.payment_method]}
               </p>
+              {row.pay_period && (
+                <p className="pay-period-link">
+                  {payPeriodLabel(row.pay_period)}
+                </p>
+              )}
               <p className="event-note">{row.note || 'メモなし'}</p>
               <p>
                 予定：
@@ -201,6 +222,11 @@ export function TransactionDialog({
               {mode === 'delete' && (
                 <p className="delete-warning">
                   この収支を削除すると元に戻せません。予定に紐付いている場合も取引レコード自体を削除します。予定は残ります。
+                </p>
+              )}
+              {mode === 'delete' && row.pay_period && (
+                <p className="delete-warning">
+                  この収入を削除すると、給与の確定も取り消されます（シフトは残り、見込みに戻ります）。
                 </p>
               )}
               {mode === 'unlink' && (

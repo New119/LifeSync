@@ -19,6 +19,8 @@ import { MonthControls } from './MonthControls'
 import { Metrics } from './Metrics'
 import { CategoryBreakdown } from './CategoryBreakdown'
 import { UpcomingEvents } from './UpcomingEvents'
+import { HomePayroll } from '../work/HomePayroll'
+import '../work/work.css'
 import './dashboard.css'
 export function HomePage() {
   const { month } = useUrlState(),
@@ -67,6 +69,7 @@ export function HomePage() {
           <Button onClick={result.retry}>月次集計を再取得</Button>
         </div>
       )}
+      <HomePayroll month={month} />
       <div className="dashboard-columns">
         {result.data && <CategoryBreakdown summary={result.data} />}
         <UpcomingEvents />

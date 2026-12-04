@@ -36,6 +36,7 @@ export function TransactionForm({
   event,
   categories,
   allowEventChange = true,
+  lockKind = false,
   onState,
   onSaved,
 }: {
@@ -45,6 +46,8 @@ export function TransactionForm({
   event?: EventDetail
   categories: Category[]
   allowEventChange?: boolean
+  // Confirmed pay stays income; the server rejects a kind change (LS-27).
+  lockKind?: boolean
   onState: (state: { dirty: boolean; busy: boolean; blocked: boolean }) => void
   onSaved: (row: TransactionResponse, previous?: TransactionResponse) => void
 }) {
@@ -199,7 +202,12 @@ export function TransactionForm({
           label="収入・支出"
           error={errors.kind}
           value={values.kind}
-          disabled={Boolean(event && !base)}
+          disabled={Boolean(event && !base) || lockKind}
+          hint={
+            lockKind
+              ? '確定した給与の収入は支出に変更できません。'
+              : undefined
+          }
           onChange={(e) => {
             const next = e.target.value as TransactionKind
             setValues((v) => ({

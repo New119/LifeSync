@@ -433,3 +433,41 @@
 .selected-shift {
   border-left: 6px solid #475569;
 }
+/* Payday markers (LS-27): estimates use a dashed outline so they never look like
+   actual money; confirmed paydays are solid (their income is in the daily money). */
+.calendar-payday {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 0 3px;
+  border: 1px dashed #64748b;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #334155;
+  background: #ffffff;
+}
+.calendar-payday.is-confirmed {
+  border-style: solid;
+  border-color: #15803d;
+  color: #166534;
+}
+.selected-paydays {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.selected-paydays li {
+  padding: 10px 14px;
+  border: 1px dashed #94a3b8;
+  border-radius: 10px;
+  background: #f8fafc;
+  overflow-wrap: anywhere;
+}
+.selected-paydays li.is-confirmed {
+  border-style: solid;
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}

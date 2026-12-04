@@ -237,3 +237,10 @@
     white-space: nowrap;
   }
 }
+/* LS-27: an income that records confirmed pay. */
+.pay-period-link {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  color: #166534;
+}

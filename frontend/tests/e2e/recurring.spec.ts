@@ -39,6 +39,16 @@ for (const width of [390, 1440]) {
     const name = `E2E定期${width}`,
       later = `E2E先の定期${width}`
     await page.setViewportSize({ width, height: 850 })
+    // Both widths share the run's database, so totals are compared with their value
+    // before this test's own actions.
+    const expense = async (month: string): Promise<number> =>
+      (await (await request.get(`/api/v1/summaries/monthly?month=${month}`)).json())
+        .expense_yen
+    const base = {
+      '2025-11': await expense('2025-11'),
+      '2025-12': await expense('2025-12'),
+      '2027-03': await expense('2027-03'),
+    }
 
     // 1. A past start records each due month at once (2025-11-20, 2025-12-20).
     await page.goto('/transactions?month=2025-11')
@@ -51,11 +61,8 @@ for (const width of [390, 1440]) {
       start: '2025-11-15',
       end: '2025-12-31',
     })
-    for (const month of ['2025-11', '2025-12']) {
-      const summary = await (
-        await request.get(`/api/v1/summaries/monthly?month=${month}`)
-      ).json()
-      expect(summary.expense_yen).toBe(4321)
+    for (const month of ['2025-11', '2025-12'] as const) {
+      expect(await expense(month)).toBe(base[month] + 4321)
     }
 
     // 2. Shown as recorded and labelled in 家計簿.
@@ -76,18 +83,12 @@ for (const width of [390, 1440]) {
     await confirm.getByRole('button', { name: '記録の取り消しを確定' }).click()
     await expect(confirm).toBeHidden()
     await expect(item.getByText('スキップ')).toBeVisible()
-    let summary = await (
-      await request.get('/api/v1/summaries/monthly?month=2025-11')
-    ).json()
-    expect(summary.expense_yen).toBe(0)
+    expect(await expense('2025-11')).toBe(base['2025-11'])
 
     // 4. Record it again on purpose.
     await item.getByRole('button', { name: `${name}（11月分）を記録する` }).click()
     await expect(item.getByText('記録済み')).toBeVisible()
-    summary = await (
-      await request.get('/api/v1/summaries/monthly?month=2025-11')
-    ).json()
-    expect(summary.expense_yen).toBe(4321)
+    expect(await expense('2025-11')).toBe(base['2025-11'] + 4321)
 
     // 5. A future month is only planned: skip it without touching any total.
     await addTemplate(page, { name: later, amount: '999', day: '31', start: '2027-03-01' })
@@ -98,10 +99,7 @@ for (const width of [390, 1440]) {
     await expect(page.getByText(/収支・予算に含みません/).first()).toBeVisible()
     await planned.getByRole('button', { name: `${later}（3月分）を払わない` }).click()
     await expect(planned.getByText('スキップ')).toBeVisible()
-    summary = await (
-      await request.get('/api/v1/summaries/monthly?month=2027-03')
-    ).json()
-    expect(summary.expense_yen).toBe(0)
+    expect(await expense('2027-03')).toBe(base['2027-03'])
     await noHorizontalScroll(page)
   })
 }

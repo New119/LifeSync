@@ -143,6 +143,7 @@ def test_create_uses_employer_defaults_and_returns_estimate(api):
         "is_holiday",
         "note",
         "estimate",
+        "pay_period_id",
         "created_at",
         "updated_at",
         "version",
@@ -676,3 +677,21 @@ def test_openapi_shift_contract(api):
     assert "apply_wage_to_unconfirmed_from" in models["EmployerPatch"]["properties"]
     query = {p["name"]: p for p in paths[URL]["get"]["parameters"]}
     assert query["from"]["required"] and query["to"]["required"]
+    # LS-27: confirmation endpoints and their inputs.
+    periods = "/api/v1/employers/{id}/pay-periods/{period_start}"
+    assert set(paths[periods]) == {"get"}
+    assert set(paths[periods + "/confirm"]) == {"post"}
+    assert set(paths["/api/v1/pay-periods/{id}/unconfirm"]) == {"post"}
+    assert set(paths["/api/v1/payroll/awaiting"]) == {"get"}
+    confirm = models["PayPeriodConfirm"]
+    assert confirm["additionalProperties"] is False and "required" not in confirm
+    assert not {"transaction_id", "user_id", "pay_period_id"} & set(confirm["properties"])
+    unconfirm = models["PayPeriodUnconfirm"]
+    assert unconfirm["required"] == ["expected_version"]
+    assert "transaction_expected_version" in unconfirm["properties"]
+    assert models["PayPeriodEstimate"]["properties"]["status"]["enum"] == [
+        "estimated",
+        "awaiting_confirmation",
+        "confirmed",
+    ]
+    assert "pay_period" in models["TransactionDetail"]["properties"]

@@ -64,6 +64,8 @@ export interface ShiftResponse {
   is_holiday: boolean
   note: string
   estimate: ShiftEstimate
+  // Confirmed pay period covering this shift (LS-27); null while estimated.
+  pay_period_id: string | null
   created_at: string
   updated_at: string
   version: number

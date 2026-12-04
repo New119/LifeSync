@@ -64,6 +64,7 @@ def test_pay_periods_by_scheduled_pay_year_and_status(api):
         "wage_yen": 6000,
         "commute_yen": 300,
         "gross_yen": 6300,
+        "confirmed": None,
     }
     assert november["status"] == "estimated" and november["scheduled_pay_date"] == "2026-12-25"
     assert (november["work_minutes"], november["night_minutes"]) == (300, 300)

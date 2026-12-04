@@ -98,6 +98,21 @@ class TransactionResponse(BaseModel):
     version: int
 
 
+class LinkedPayPeriod(BaseModel):
+    """The confirmed pay period this income records (LS-27)."""
+
+    id: str
+    version: int
+    employer_id: str
+    employer_name: str
+    period_start: date
+    period_end: date
+
+
+class TransactionDetail(TransactionResponse):
+    pay_period: LinkedPayPeriod | None
+
+
 class TransactionList(BaseModel):
     items: list[TransactionResponse]
     total: int

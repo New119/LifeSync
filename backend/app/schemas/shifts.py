@@ -220,6 +220,8 @@ class ShiftResponse(BaseModel):
     is_holiday: bool
     note: str
     estimate: ShiftEstimate
+    # The confirmed pay period that covers this shift (LS-27); null while estimated.
+    pay_period_id: str | None
     created_at: datetime
     updated_at: datetime
     version: int
@@ -256,14 +258,38 @@ class PayrollMonthlyQuery(InputModel):
     month: Month
 
 
+class ConfirmedTransaction(BaseModel):
+    """The actual income now in the ledger (it may have been edited after confirming)."""
+
+    id: str
+    amount_yen: int
+    occurred_on: date
+    category_id: str
+    payment_method: str
+    version: int
+
+
+class ConfirmedPayPeriod(BaseModel):
+    id: str
+    version: int
+    gross_yen: int | None
+    commute_allowance_yen: int | None
+    note: str
+    transaction: ConfirmedTransaction | None
+    confirmed_at: datetime
+
+
 class PayPeriodEstimate(BaseModel):
+    """Figures are estimates. For a confirmed period they are the snapshot taken when it was
+    confirmed, and `confirmed.transaction` holds the actual income."""
+
     is_estimate: Literal[True] = True
     period_start: date
     period_end: date
     period_end_exclusive: date
     scheduled_pay_date: date
     # awaiting_confirmation: the scheduled pay date is today (JST) or earlier.
-    status: Literal["estimated", "awaiting_confirmation"]
+    status: Literal["estimated", "awaiting_confirmation", "confirmed"]
     shift_count: int
     work_days: int
     work_minutes: int
@@ -273,6 +299,7 @@ class PayPeriodEstimate(BaseModel):
     wage_yen: int
     commute_yen: int
     gross_yen: int
+    confirmed: ConfirmedPayPeriod | None = None
 
 
 class PayPeriodList(BaseModel):
@@ -291,10 +318,82 @@ class EmployerPayroll(BaseModel):
 
 
 class PayrollMonthly(BaseModel):
-    """Estimated pay scheduled in the month. Not part of income, balance or budgets."""
+    """Pay scheduled in the month. Not part of income, balance or budgets. gross_yen sums
+    the unconfirmed estimates only; confirmed periods are listed for reference."""
 
     is_estimate: Literal[True] = True
     month: str
     gross_yen: int
     awaiting_confirmation_count: int
     employers: list[EmployerPayroll]
+
+
+class LinkCandidate(BaseModel):
+    """Unlinked income near the scheduled pay date that could be this period's pay."""
+
+    id: str
+    amount_yen: int
+    occurred_on: date
+    category_id: str
+    note: str
+    version: int
+
+
+class PayPeriodDetail(BaseModel):
+    employer_id: str
+    period: PayPeriodEstimate
+    # Unconfirmed shifts in a confirmed period (added later). Confirm again after undoing.
+    unconfirmed_shift_count: int
+    link_candidates: list[LinkCandidate]
+
+
+class PayPeriodConfirm(InputModel):
+    """Confirm with the actual transfer: create a new income (amount_yen and paid_on) or link
+    an existing unlinked income (link_transaction_id). Not both (design 3.4)."""
+
+    paid_on: Day | SkipJsonSchema[None] = omitted()
+    amount_yen: Annotated[int, Field(ge=1, le=999999999)] | SkipJsonSchema[None] = omitted()
+    link_transaction_id: UUIDString | SkipJsonSchema[None] = omitted()
+    # Omitted: the employer's default income category.
+    category_id: UUIDString | SkipJsonSchema[None] = omitted()
+    payment_method: Literal["cash", "bank", "credit_card", "other"] = "bank"
+    gross_yen: Annotated[int, Field(ge=0, le=999999999)] | SkipJsonSchema[None] = omitted()
+    commute_allowance_yen: Annotated[int, Field(ge=0, le=999999999)] | SkipJsonSchema[None] = (
+        omitted()
+    )
+    note: Note = ""
+
+    @model_validator(mode="after")
+    def one_source(self) -> Self:
+        creating = self.amount_yen is not None or self.paid_on is not None
+        if self.link_transaction_id is not None:
+            if creating or self.category_id is not None:
+                raise ValueError("Link or create, not both")
+        elif self.amount_yen is None or self.paid_on is None:
+            raise ValueError("amount_yen and paid_on required")
+        return self
+
+
+class PayPeriodUnconfirm(InputModel):
+    expected_version: Version
+    # Required whenever the period has an income: it is deleted with the period (Q-05).
+    transaction_expected_version: Version | SkipJsonSchema[None] = omitted()
+
+
+class UnconfirmResult(BaseModel):
+    employer_id: str
+    period_start: date
+    deleted_transaction_id: str | None
+
+
+class AwaitingPayPeriod(BaseModel):
+    employer_id: str
+    name: str
+    color_key: str
+    period: PayPeriodEstimate
+
+
+class AwaitingList(BaseModel):
+    """Unconfirmed periods whose scheduled pay date is today (JST) or earlier, any month."""
+
+    items: list[AwaitingPayPeriod]

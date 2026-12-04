@@ -39,6 +39,19 @@ export interface TransactionResponse {
   version: number
 }
 
+// GET /transactions/{id} only: the confirmed pay period this income records (LS-27).
+export interface LinkedPayPeriod {
+  id: string
+  version: number
+  employer_id: string
+  employer_name: string
+  period_start: string
+  period_end: string
+}
+export interface TransactionDetail extends TransactionResponse {
+  pay_period: LinkedPayPeriod | null
+}
+
 export interface TransactionQuery {
   month?: string
   kind?: TransactionKind

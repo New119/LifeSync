@@ -6,17 +6,16 @@ from fastapi import APIRouter, Depends, Header, Query, Response
 
 from app.api.dependencies import CurrentUser, SessionDependency
 from app.core.clock import today_jst
-from app.models import Transaction
 from app.schemas.common import DeleteQuery
 from app.schemas.transactions import (
     TransactionCreate,
+    TransactionDetail,
     TransactionList,
     TransactionPatch,
     TransactionQuery,
     TransactionResponse,
 )
 from app.services import transactions
-from app.services.ownership import get_owned
 
 router = APIRouter(prefix="/api/v1/transactions", tags=["transactions"])
 Today = Annotated[date, Depends(today_jst)]
@@ -36,9 +35,9 @@ def create_transaction(
     return transactions.create_transaction(session, user, body, today)
 
 
-@router.get("/{id}", response_model=TransactionResponse)
-def get_transaction(id: UUID, user: CurrentUser, session: SessionDependency) -> TransactionResponse:
-    return TransactionResponse.model_validate(get_owned(session, Transaction, str(id), user))
+@router.get("/{id}", response_model=TransactionDetail)
+def get_transaction(id: UUID, user: CurrentUser, session: SessionDependency) -> TransactionDetail:
+    return transactions.transaction_detail(session, user, str(id))
 
 
 @router.patch("/{id}", response_model=TransactionResponse)

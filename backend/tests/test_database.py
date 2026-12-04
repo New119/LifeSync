@@ -69,7 +69,7 @@ def test_empty_database_and_migration_reproduction(tmp_path):
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         with engine.connect() as c:
-            assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0004"
+            assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0005"
             schemas.append(
                 c.execute(
                     text(
@@ -88,6 +88,8 @@ def test_empty_database_and_migration_reproduction(tmp_path):
             "employers",
             "shifts",
             "shift_breaks",
+            "pay_periods",
+            "pay_period_shifts",
             "auth_credentials",
             "auth_sessions",
             "alembic_version",
@@ -155,6 +157,7 @@ def test_schema_contract(database):
         ("user_id", "occurred_on", "id"),
         ("user_id", "kind", "category_id", "occurred_on"),
         ("user_id", "event_id"),
+        ("user_id", "id"),  # unique; parent key for pay_periods (LS-27)
     }
     fks = inspector.get_foreign_keys("transactions")
     assert {
@@ -554,4 +557,95 @@ def test_0003_adds_part_time_category_to_existing_data(tmp_path):
     assert "employers" not in inspect(engine).get_table_names()
     command.upgrade(config, "head")
     assert income(OWNER)[1][:2] == ("バイト収入", 1)
+    engine.dispose()
+
+
+def test_0005_downgrade_keeps_income_and_shifts(tmp_path):
+    """Undoing 0005 drops confirmations only; the income and the shifts stay (README)."""
+    url = f"sqlite:///{tmp_path / 'confirmed.db'}"
+    config = migration_config(url)
+    command.upgrade(config, "head")
+    engine = create_db_engine(url)
+    initialize(engine, OWNER)
+    stamp = "2026-11-01 00:00:00.000000"
+    owner = str(OWNER)
+    category = str(uuid5(OWNER, "income:バイト収入"))
+    ids = {name: str(uuid4()) for name in ("employer", "shift", "transaction", "period")}
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO employers (id, user_id, name, color_key, hourly_wage_yen, "
+                "night_premium_enabled, holiday_weekdays, overtime_enabled, commute_mode, "
+                "closing_day, pay_month_offset, pay_day, rounding_mode, "
+                "default_income_category_id, is_archived, note, created_at, updated_at, "
+                "version) VALUES (:id, :u, 'A', 'teal', 1200, 0, '', 0, 'none', 31, 1, 25, "
+                "'half_up', :c, 0, '', :n, :n, 1)"
+            ),
+            {"id": ids["employer"], "u": owner, "c": category, "n": stamp},
+        )
+        c.execute(
+            text(
+                "INSERT INTO shifts (id, user_id, employer_id, start_at, end_at, work_date, "
+                "hourly_wage_yen, break_minutes, is_holiday, note, created_at, updated_at, "
+                "version) VALUES (:id, :u, :e, '2026-11-10 01:00:00.000000', "
+                "'2026-11-10 06:00:00.000000', '2026-11-10', 1200, 0, 0, '', :n, :n, 1)"
+            ),
+            {"id": ids["shift"], "u": owner, "e": ids["employer"], "n": stamp},
+        )
+        c.execute(
+            text(
+                "INSERT INTO transactions (id, user_id, kind, amount_yen, occurred_on, "
+                "category_id, payment_method, note, created_at, updated_at, version) VALUES "
+                "(:id, :u, 'income', 5400, '2026-12-25', :c, 'bank', '', :n, :n, 1)"
+            ),
+            {"id": ids["transaction"], "u": owner, "c": category, "n": stamp},
+        )
+        c.execute(
+            text(
+                "INSERT INTO pay_periods (id, user_id, employer_id, period_start, period_end, "
+                "scheduled_pay_date, transaction_id, estimated_wage_yen, "
+                "estimated_commute_yen, shift_count, worked_minutes, night_minutes, note, "
+                "created_at, updated_at, version) VALUES (:id, :u, :e, '2026-11-01', "
+                "'2026-11-30', '2026-12-25', :t, 6000, 0, 1, 300, 0, '', :n, :n, 1)"
+            ),
+            {
+                "id": ids["period"],
+                "u": owner,
+                "e": ids["employer"],
+                "t": ids["transaction"],
+                "n": stamp,
+            },
+        )
+        c.execute(
+            text("INSERT INTO pay_period_shifts VALUES (:u, :p, :s)"),
+            {"u": owner, "p": ids["period"], "s": ids["shift"]},
+        )
+        # One income pays one period; another period cannot take it (UNIQUE transaction_id).
+        with pytest.raises(IntegrityError):
+            with c.begin_nested():
+                c.execute(
+                    text(
+                        "INSERT INTO pay_periods (id, user_id, employer_id, period_start, "
+                        "period_end, scheduled_pay_date, transaction_id, estimated_wage_yen, "
+                        "estimated_commute_yen, shift_count, worked_minutes, night_minutes, "
+                        "note, created_at, updated_at, version) VALUES (:id, :u, :e, "
+                        "'2026-10-01', '2026-10-31', '2026-11-25', :t, 1, 0, 1, 1, 0, '', "
+                        ":n, :n, 1)"
+                    ),
+                    {
+                        "id": str(uuid4()),
+                        "u": owner,
+                        "e": ids["employer"],
+                        "t": ids["transaction"],
+                        "n": stamp,
+                    },
+                )
+    command.downgrade(config, "0004")
+    with engine.connect() as c:
+        tables = set(inspect(engine).get_table_names())
+        assert not {"pay_periods", "pay_period_shifts"} & tables
+        assert c.scalar(text("SELECT amount_yen FROM transactions")) == 5400
+        assert c.scalar(text("SELECT count(*) FROM shifts")) == 1
+        assert c.execute(text("PRAGMA foreign_key_check")).all() == []
+    command.upgrade(config, "head")
     engine.dispose()

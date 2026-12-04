@@ -13,6 +13,7 @@ from app.models import (
     RecurringOccurrence,
     RecurringTemplate,
     Shift,
+    Timetable,
     Transaction,
     User,
 )
@@ -29,6 +30,7 @@ def classify_missing[
         CardStatement,
         RecurringTemplate,
         RecurringOccurrence,
+        Timetable,
     )
 ](
     session: Session,
@@ -50,6 +52,7 @@ def claim_owned[
         CardStatement,
         RecurringTemplate,
         RecurringOccurrence,
+        Timetable,
     )
 ](
     session: Session,

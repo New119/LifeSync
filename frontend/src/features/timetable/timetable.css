@@ -1,0 +1,183 @@
+/* 時間割: the settings page, and the class / break styles shared with the calendar. */
+.timetable-note {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border: 1px solid #c7d2fe;
+  border-radius: 10px;
+  background: #eef2ff;
+  color: #312e81;
+  overflow-wrap: anywhere;
+}
+.timetable-years,
+.timetable-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.timetable-editor {
+  display: grid;
+  gap: 24px;
+}
+.timetable-section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.timetable-section h2 {
+  margin: 0;
+}
+.timetable-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+.timetable-periods {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+.timetable-period {
+  display: flex;
+  gap: 8px;
+  align-items: end;
+  padding: 8px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: white;
+}
+.timetable-period strong {
+  padding-bottom: 10px;
+  min-width: 2.5em;
+}
+.timetable-term {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 16px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: white;
+}
+.timetable-term legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+.timetable-grid-scroll {
+  overflow-x: auto;
+}
+.timetable-grid {
+  border-collapse: collapse;
+  min-width: 640px;
+  width: 100%;
+  table-layout: fixed;
+}
+.timetable-grid th,
+.timetable-grid td {
+  border: 1px solid #e2e8f0;
+  padding: 4px;
+  vertical-align: top;
+}
+.timetable-grid thead th:first-child,
+.timetable-grid tbody th {
+  width: 84px;
+}
+.timetable-grid tbody th {
+  font-weight: 700;
+  text-align: left;
+}
+.timetable-grid tbody th .muted {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+}
+.timetable-grid input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 4px 6px;
+  background: transparent;
+  font: inherit;
+}
+.timetable-grid input:focus {
+  border-color: #6366f1;
+  background: white;
+  outline: none;
+}
+.timetable-grid input.timetable-room {
+  font-size: 12px;
+  color: #475569;
+}
+.timetable-grid td.has-class {
+  background: #e0e7ff;
+}
+.timetable-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.timetable-submit {
+  position: sticky;
+  bottom: 0;
+  padding: 12px 0;
+  background: linear-gradient(transparent, #f8fafc 30%);
+}
+
+/* Calendar: classes are lavender with a 授業 label; breaks tint the day green. */
+.calendar-panel .fc-event.calendar-class {
+  background: #e0e7ff;
+  border-color: #a5b4fc;
+  color: #312e81;
+}
+.calendar-panel .fc-daygrid-event.calendar-class .calendar-event,
+.calendar-panel .fc-timegrid-event.calendar-class .calendar-event {
+  color: #312e81;
+}
+.calendar-class-event {
+  border-left: 5px solid #6366f1;
+  border-radius: 4px;
+}
+.calendar-class-event .class-label,
+.selected-class .class-label {
+  padding: 0 4px;
+  font-weight: 700;
+}
+.calendar-panel .fc-bg-event.calendar-break {
+  background: #bbf7d0;
+  opacity: 0.55;
+}
+.calendar-panel .fc-bg-event.calendar-break .fc-event-title {
+  color: #166534;
+  font-style: normal;
+  font-size: 11px;
+}
+.calendar-day-class {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  color: #3730a3;
+  border: 1px solid #a5b4fc;
+  border-radius: 4px;
+}
+.selected-class {
+  border-left: 6px solid #6366f1;
+}
+.selected-breaks {
+  color: #166534;
+}
+.timetable-period .field {
+  flex: 1 1 0;
+  min-width: 96px;
+}
+.timetable-period .field input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.timetable-section > .button,
+.timetable-term > .button {
+  justify-self: start;
+}

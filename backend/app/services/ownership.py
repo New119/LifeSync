@@ -13,6 +13,7 @@ from app.models import (
     RecurringOccurrence,
     RecurringTemplate,
     Shift,
+    Timetable,
     Transaction,
     User,
 )
@@ -31,6 +32,7 @@ def owned_select[
         CardStatement,
         RecurringTemplate,
         RecurringOccurrence,
+        Timetable,
     )
 ](model: type[T], user: User) -> Select[T]:
     return select(model).where(model.user_id == user.id)
@@ -49,6 +51,7 @@ def get_owned[
         CardStatement,
         RecurringTemplate,
         RecurringOccurrence,
+        Timetable,
     )
 ](
     session: Session,

@@ -22,6 +22,7 @@ from app.schemas.employers import (
 )
 from app.services.mutations import claim_owned, classify_missing
 from app.services.ownership import get_owned, owned_select
+from app.services.shifts import apply_wage
 
 PART_TIME_CATEGORY = "バイト収入"
 # Columns stored exactly as the validated API field of the same name.
@@ -138,7 +139,9 @@ def patch_employer(
 ) -> EmployerResponse:
     try:
         row = claim_owned(session, Employer, user, identifier, body.expected_version)
-        changes = body.model_dump(exclude_unset=True, exclude={"expected_version"})
+        changes = body.model_dump(
+            exclude_unset=True, exclude={"expected_version", "apply_wage_to_unconfirmed_from"}
+        )
         try:
             checked = EmployerValidated.model_validate(to_fields(row) | changes)
         except ValidationError as exc:
@@ -161,6 +164,14 @@ def patch_employer(
         )
         if changed is None:
             classify_missing(session, Employer, user, identifier)
+        if body.apply_wage_to_unconfirmed_from is not None:
+            apply_wage(
+                session,
+                user,
+                identifier,
+                checked.hourly_wage_yen,
+                body.apply_wage_to_unconfirmed_from,
+            )
         session.refresh(row)
         response = to_response(row)
         session.commit()
@@ -171,7 +182,8 @@ def patch_employer(
 
 
 def delete_employer(session: Session, user: User, identifier: str, expected_version: int) -> None:
-    # Shifts do not exist yet (LS-25 adds them and the RESTRICT check that returns 409).
+    # Shifts reference employers with RESTRICT: deleting one that has shifts is a 409.
+    # The client offers archiving instead (design 8.1).
     try:
         deleted = session.scalar(
             delete(Employer)

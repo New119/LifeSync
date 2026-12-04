@@ -9,6 +9,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from app.schemas.common import (
     SQLITE_MAX_INTEGER,
+    Day,
     InputModel,
     UUIDString,
     Version,
@@ -156,11 +157,19 @@ class EmployerPatch(InputModel):
     default_income_category_id: UUIDString | SkipJsonSchema[None] = omitted()
     is_archived: bool | SkipJsonSchema[None] = omitted()
     note: Note | SkipJsonSchema[None] = omitted()
+    # With hourly_wage_yen: also give the new wage to this employer's shifts whose work date
+    # is this JST date or later (design 5.7). Past shifts keep their snapshot otherwise.
+    apply_wage_to_unconfirmed_from: Day | SkipJsonSchema[None] = omitted()
 
     @model_validator(mode="after")
     def valid_fields(self) -> Self:
         if self.model_fields_set == {"expected_version"}:
             raise ValueError("At least one update required")
+        if (
+            "apply_wage_to_unconfirmed_from" in self.model_fields_set
+            and "hourly_wage_yen" not in self.model_fields_set
+        ):
+            raise ValueError("New wage required")
         for name in self.model_fields_set - NULLABLE_FIELDS:
             if getattr(self, name) is None:
                 raise ValueError("Null not allowed")

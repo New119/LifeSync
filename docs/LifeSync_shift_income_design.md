@@ -379,7 +379,7 @@ UNIQUE(user_id, employer_id, period_start)、UNIQUE(transaction_id)。`transacti
 | --- | --- | --- |
 | 0003 | employers作成、収入カテゴリ「バイト収入」を既存ユーザーへ追加（衝突時は何もしない）、seed更新 | LS-24 |
 | 0004 | shifts・shift_breaks作成 | LS-25 |
-| 0005 | pay_periods作成、shifts.pay_period_idのFK追加（SQLiteはbatch操作） | LS-27 |
+| 0005 | pay_periods作成、shifts.pay_period_idの列とFK追加（SQLiteはbatch操作。LS-25では列を作らない。decisions.md LS-25） | LS-27 |
 | 0006 | income_thresholds作成（任意） | LS-28 |
 
 各版で：空の一時SQLiteへのupgrade、既存データ入り一時DBへのupgrade、downgrade（データ消失を伴うdowngradeは警告をREADMEに記載）、`alembic check`、LS-13のバックアップ/復元ツールの「既知の版」と検証テーブル・集計への追加、を検証する。実DBには適用しない（利用者がREADMEの手順で適用）。

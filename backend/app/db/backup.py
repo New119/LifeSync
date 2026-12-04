@@ -34,7 +34,7 @@ FORMAT = 1
 TABLES = ("users", "categories", "events", "transactions", "budgets")
 # Tables added by later migrations. Counted only when present, so the summaries (and
 # manifests) of backups taken at older revisions stay unchanged and still verify.
-LATER_TABLES = ("employers",)
+LATER_TABLES = ("employers", "shifts", "shift_breaks")
 NAME = re.compile(r"^lifesync-(\d{8}-\d{6})(?:-(\d+))?\.db$")
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -319,6 +319,8 @@ def describe(summary: Summary) -> str:
     income = sum(row[4] for row in summary["monthly_transactions"] if row[2] == "income")
     expense = sum(row[4] for row in summary["monthly_transactions"] if row[2] == "expense")
     employers = f" / 勤務先{counts['employers']}" if "employers" in counts else ""
+    if "shifts" in counts:
+        employers += f" / シフト{counts['shifts']}"
     return (
         f"  マイグレーション版: {summary['revision']}\n"
         f"  件数: ユーザー{counts['users']} / カテゴリ{counts['categories']} / "

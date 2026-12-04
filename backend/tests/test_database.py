@@ -69,7 +69,7 @@ def test_empty_database_and_migration_reproduction(tmp_path):
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         with engine.connect() as c:
-            assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0005"
+            assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0006"
             schemas.append(
                 c.execute(
                     text(
@@ -90,6 +90,9 @@ def test_empty_database_and_migration_reproduction(tmp_path):
             "shift_breaks",
             "pay_periods",
             "pay_period_shifts",
+            "credit_cards",
+            "card_statements",
+            "card_statement_items",
             "auth_credentials",
             "auth_sessions",
             "alembic_version",
@@ -646,6 +649,80 @@ def test_0005_downgrade_keeps_income_and_shifts(tmp_path):
         assert not {"pay_periods", "pay_period_shifts"} & tables
         assert c.scalar(text("SELECT amount_yen FROM transactions")) == 5400
         assert c.scalar(text("SELECT count(*) FROM shifts")) == 1
+        assert c.execute(text("PRAGMA foreign_key_check")).all() == []
+    command.upgrade(config, "head")
+    engine.dispose()
+
+
+def test_0006_keeps_existing_card_expenses_and_downgrades_cleanly(tmp_path):
+    """0006 only adds tables: an existing card expense keeps its purchase date (C-04)."""
+    url = f"sqlite:///{tmp_path / 'cards.db'}"
+    config = migration_config(url)
+    command.upgrade(config, "0005")
+    engine = create_db_engine(url)
+    initialize(engine, OWNER)
+    stamp = "2026-11-01 00:00:00.000000"
+    owner = str(OWNER)
+    food = str(uuid5(OWNER, "expense:食費"))
+    ids = {name: str(uuid4()) for name in ("transaction", "card", "statement")}
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO transactions (id, user_id, kind, amount_yen, occurred_on, "
+                "category_id, payment_method, note, created_at, updated_at, version) VALUES "
+                "(:id, :u, 'expense', 3200, '2026-11-20', :c, 'credit_card', '', :n, :n, 1)"
+            ),
+            {"id": ids["transaction"], "u": owner, "c": food, "n": stamp},
+        )
+    before = [tuple(row) for row in engine.connect().execute(text("SELECT * FROM transactions"))]
+    command.upgrade(config, "head")
+    with engine.begin() as c:
+        assert [tuple(row) for row in c.execute(text("SELECT * FROM transactions"))] == before
+        assert c.scalar(text("SELECT count(*) FROM card_statement_items")) == 0
+        c.execute(
+            text(
+                "INSERT INTO credit_cards (id, user_id, name, closing_day, "
+                "payment_month_offset, payment_day, is_archived, created_at, updated_at, "
+                "version) VALUES (:id, :u, 'Card', 15, 1, 10, 0, :n, :n, 1)"
+            ),
+            {"id": ids["card"], "u": owner, "n": stamp},
+        )
+        statement = (
+            "INSERT INTO card_statements (id, user_id, card_id, billing_month, withdrawal_on, "
+            "created_at, updated_at, version) VALUES (:id, :u, :card, :month, :day, :n, :n, 1)"
+        )
+        values = {"u": owner, "card": ids["card"], "n": stamp}
+        # The withdrawal must fall in the billing month, which is stored as its first day.
+        for month, day in (("2026-12-01", "2027-01-10"), ("2026-12-02", "2026-12-10")):
+            with pytest.raises(IntegrityError):
+                with c.begin_nested():
+                    c.execute(
+                        text(statement),
+                        values | {"id": str(uuid4()), "month": month, "day": day},
+                    )
+        c.execute(
+            text(statement),
+            values | {"id": ids["statement"], "month": "2026-12-01", "day": "2026-12-10"},
+        )
+        with pytest.raises(IntegrityError):
+            with c.begin_nested():
+                c.execute(
+                    text(statement),
+                    values | {"id": str(uuid4()), "month": "2026-12-01", "day": "2026-12-11"},
+                )
+        c.execute(
+            text("INSERT INTO card_statement_items VALUES (:u, :t, :s)"),
+            {"u": owner, "t": ids["transaction"], "s": ids["statement"]},
+        )
+        # A card expense cannot be deleted out from under its statement (RESTRICT).
+        with pytest.raises(IntegrityError):
+            with c.begin_nested():
+                c.execute(text("DELETE FROM transactions"))
+    command.downgrade(config, "0005")
+    with engine.connect() as c:
+        tables = set(inspect(engine).get_table_names())
+        assert not {"credit_cards", "card_statements", "card_statement_items"} & tables
+        assert [tuple(row) for row in c.execute(text("SELECT * FROM transactions"))] == before
         assert c.execute(text("PRAGMA foreign_key_check")).all() == []
     command.upgrade(config, "head")
     engine.dispose()

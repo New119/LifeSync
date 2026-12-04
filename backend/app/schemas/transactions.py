@@ -4,6 +4,7 @@ from typing import Annotated, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
+from app.schemas.cards import CardLink
 from app.schemas.common import (
     SQLITE_MAX_INTEGER,
     Day,
@@ -28,11 +29,21 @@ class TransactionCreate(InputModel):
     payment_method: PaymentMethod
     event_id: UUIDString | None = None
     note: Note = ""
+    # LS-15: a card expense counted on its statement's withdrawal date. billing_month
+    # overrides the month decided from the card's billing rule.
+    card_id: UUIDString | None = None
+    billing_month: Month | None = None
 
     @model_validator(mode="after")
     def income_unlinked(self) -> Self:
         if self.kind == "income" and self.event_id is not None:
             raise ValueError("Income cannot link an event")
+        if self.card_id is not None and (
+            self.kind != "expense" or self.payment_method != "credit_card"
+        ):
+            raise ValueError("Card requires a credit card expense")
+        if self.billing_month is not None and self.card_id is None:
+            raise ValueError("Billing month requires a card")
         return self
 
 
@@ -53,12 +64,17 @@ class TransactionPatch(InputModel):
     )
     event_id: UUIDString | None = None
     note: Note | SkipJsonSchema[None] = Field(default=None, json_schema_extra=omit_unset_default)
+    # Omitted keeps the current card; null removes it (counted on the purchase date again).
+    card_id: UUIDString | None = None
+    billing_month: Month | SkipJsonSchema[None] = Field(
+        default=None, json_schema_extra=omit_unset_default
+    )
 
     @model_validator(mode="after")
     def valid_fields(self) -> Self:
         if self.model_fields_set == {"expected_version"}:
             raise ValueError("At least one update required")
-        for name in self.model_fields_set - {"event_id"}:
+        for name in self.model_fields_set - {"event_id", "card_id"}:
             if getattr(self, name) is None:
                 raise ValueError("Null not allowed")
         return self
@@ -66,6 +82,9 @@ class TransactionPatch(InputModel):
 
 class TransactionQuery(InputModel):
     month: Month | None = None
+    # Which date `month` filters on: the booked date (default; matches the monthly summary)
+    # or the purchase date (the calendar's per-day amounts, card design 4章).
+    date_basis: Literal["booked_on", "occurred_on"] = "booked_on"
     kind: Kind | None = None
     category_id: UUIDString | None = None
     event_id: UUIDString | None = None
@@ -96,6 +115,10 @@ class TransactionResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     version: int
+    # The date monthly totals count this on: the card statement's withdrawal date for a
+    # card expense in a statement, otherwise occurred_on (LS-15).
+    booked_on: date
+    card: CardLink | None
 
 
 class LinkedPayPeriod(BaseModel):

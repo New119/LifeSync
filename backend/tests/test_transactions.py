@@ -624,6 +624,8 @@ def test_openapi_contract(api):
         "created_at",
         "updated_at",
         "version",
+        "booked_on",
+        "card",
     }
     amount = models["TransactionCreate"]["properties"]["amount_yen"]
     assert (amount["type"], amount["minimum"], amount["maximum"]) == ("integer", 1, 999999999)

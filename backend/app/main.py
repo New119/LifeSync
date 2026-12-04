@@ -13,6 +13,8 @@ from sqlalchemy.orm import Session
 
 from app.api.auth import router as auth_router
 from app.api.budgets import router as budgets_router
+from app.api.cards import router as cards_router
+from app.api.cards import statements_router as card_statements_router
 from app.api.categories import router as categories_router
 from app.api.dependencies import CurrentUser, SettingsDependency, get_settings
 from app.api.employers import router as employers_router
@@ -114,6 +116,8 @@ def create_app() -> FastAPI:
     app.include_router(employers_router)
     app.include_router(shifts_router)
     app.include_router(payroll_router)
+    app.include_router(cards_router)
+    app.include_router(card_statements_router)
 
     @app.get("/api/v1/health", response_model=HealthResponse, tags=["health"])
     def health() -> HealthResponse:

@@ -2,10 +2,10 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.core.dates import month_bounds
-from app.models import Category, Transaction, User
+from app.models import Category, User
 from app.schemas.summaries import CategoryExpense, MonthlySummary
 from app.services.budgets import budget_for_month
-from app.services.ownership import owned_select
+from app.services.cards import booked_select
 
 
 def monthly_summary(session: Session, user: User, month: str) -> MonthlySummary:
@@ -14,9 +14,12 @@ def monthly_summary(session: Session, user: User, month: str) -> MonthlySummary:
     # the SQLite snapshot until this context completes (not merely an ORM logical transaction).
     with session.begin():
         start, end = month_bounds(month)
-        statement = owned_select(Transaction, user).where(Transaction.occurred_on >= start)
+        # Booked date: a card expense in a statement counts in its withdrawal month (LS-15,
+        # D-02). Statement amounts are never summed, so nothing is counted twice.
+        statement, booked = booked_select(user)
+        statement = statement.where(booked >= start)
         if end is not None:
-            statement = statement.where(Transaction.occurred_on < end)
+            statement = statement.where(booked < end)
         filtered = statement.subquery()
         income, expense = session.execute(
             select(

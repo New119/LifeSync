@@ -22,7 +22,11 @@ export function AppLayout() {
     const title =
       destinations.find((item) =>
         matchPath({ path: item.to, end: true }, pathname),
-      )?.label ?? 'ページが見つかりません'
+      )?.label ??
+      // Pages reached from another screen, not the navigation (LS-15).
+      (matchPath({ path: '/cards', end: true }, pathname)
+        ? 'カードの請求'
+        : 'ページが見つかりません')
     document.title = `${title} | LifeSync`
     if (initialPath.current !== pathname) {
       mainRef.current?.querySelector('h1')?.focus()

@@ -11,6 +11,7 @@ from sqlalchemy import (
     Integer,
     String,
     UniqueConstraint,
+    and_,
     cast,
     extract,
 )
@@ -414,4 +415,97 @@ class AuthSession(Base):
         CheckConstraint("length(id) = 64", name="id_length"),
         CheckConstraint("length(csrf_token) >= 32", name="csrf_token_length"),
         Index("ix_auth_sessions_user_id", "user_id"),
+    )
+
+
+class CreditCard(CommonColumns, Base):
+    """A card's billing rules (LS-15). Only a display name and optional last 4 digits identify
+    it; full card numbers, expiry dates and security codes are never stored."""
+
+    __tablename__ = "credit_cards"
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"))
+    name: Mapped[str] = mapped_column(String(40))
+    last4: Mapped[str | None] = mapped_column(String(4))
+    # Day numbers clamp to the month end, so 31 means "the last day".
+    closing_day: Mapped[int] = mapped_column(Integer)
+    payment_month_offset: Mapped[int] = mapped_column(Integer)
+    payment_day: Mapped[int] = mapped_column(Integer)
+    is_archived: Mapped[bool] = mapped_column(
+        Boolean(create_constraint=True, name="is_archived_boolean"),
+        default=False,
+        server_default="0",
+    )
+    __table_args__ = (
+        *common_checks(),
+        UniqueConstraint("user_id", "id", name="uq_credit_cards_owner_id"),
+        UniqueConstraint("user_id", "name"),
+        CheckConstraint("length(trim(name)) BETWEEN 1 AND 40", name="name_length"),
+        # Digits only is checked by the API schema; the DB keeps a portable length check.
+        CheckConstraint("last4 IS NULL OR length(last4) = 4", name="last4"),
+        CheckConstraint(
+            "closing_day BETWEEN 1 AND 31 AND payment_day BETWEEN 1 AND 31"
+            " AND payment_month_offset BETWEEN 1 AND 2",
+            name="billing_rule",
+        ),
+    )
+
+
+class CardStatement(CommonColumns, Base):
+    """One withdrawal of one card in one month (LS-15). Card expenses in it are counted on
+    withdrawal_on. confirmed_amount_yen and paid_on are records only: never summed."""
+
+    __tablename__ = "card_statements"
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"))
+    card_id: Mapped[str] = mapped_column(String(36))
+    billing_month: Mapped[date] = mapped_column(Date)  # first day of the withdrawal month
+    withdrawal_on: Mapped[date] = mapped_column(Date)
+    confirmed_amount_yen: Mapped[int | None] = mapped_column(BigInteger)
+    paid_on: Mapped[date | None] = mapped_column(Date)
+    __table_args__ = (
+        *common_checks(),
+        UniqueConstraint("user_id", "id", name="uq_card_statements_owner_id"),
+        UniqueConstraint("user_id", "card_id", "billing_month"),
+        ForeignKeyConstraint(
+            ["user_id", "card_id"], ["credit_cards.user_id", "credit_cards.id"], ondelete="RESTRICT"
+        ),
+        CheckConstraint(
+            extract("day", billing_month) == 1,
+            name="billing_month_first_day",
+        ),
+        CheckConstraint(
+            and_(
+                extract("year", withdrawal_on) == extract("year", billing_month),
+                extract("month", withdrawal_on) == extract("month", billing_month),
+            ),
+            name="withdrawal_in_month",
+        ),
+        CheckConstraint(
+            "confirmed_amount_yen IS NULL OR confirmed_amount_yen BETWEEN 0 AND 999999999",
+            name="confirmed_amount_range",
+        ),
+        Index("ix_card_statements_user_month", "user_id", "billing_month"),
+    )
+
+
+class CardStatementItem(Base):
+    """Which card expenses belong to which statement (LS-15). A transaction is in at most
+    one statement. A separate table rather than a transactions column, so SQLite never
+    rebuilds transactions (same reason as pay_period_shifts)."""
+
+    __tablename__ = "card_statement_items"
+    user_id: Mapped[str] = mapped_column(String(36))
+    transaction_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    statement_id: Mapped[str] = mapped_column(String(36))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["user_id", "transaction_id"],
+            ["transactions.user_id", "transactions.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["user_id", "statement_id"],
+            ["card_statements.user_id", "card_statements.id"],
+            ondelete="RESTRICT",
+        ),
+        Index("ix_card_statement_items_statement", "user_id", "statement_id"),
     )

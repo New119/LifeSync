@@ -1,3 +1,5 @@
+import type { TransactionCard } from './cards'
+
 // OpenAPI TransactionCreate / TransactionPatch / TransactionResponse / TransactionList.
 // JPY amounts are positive integer yen (1..999999999); business dates are YYYY-MM-DD in JST.
 export type TransactionKind = 'income' | 'expense'
@@ -11,6 +13,10 @@ export interface TransactionCreate {
   payment_method: PaymentMethod
   event_id?: string | null
   note?: string
+  // LS-15: only for credit_card expenses. billing_month (YYYY-MM) overrides the
+  // automatic withdrawal month and needs a card.
+  card_id?: string | null
+  billing_month?: string
 }
 
 export interface TransactionPatch {
@@ -22,6 +28,9 @@ export interface TransactionPatch {
   payment_method?: PaymentMethod
   event_id?: string | null
   note?: string
+  // Omit to keep the current card, null to remove it.
+  card_id?: string | null
+  billing_month?: string
 }
 
 export interface TransactionResponse {
@@ -34,6 +43,9 @@ export interface TransactionResponse {
   payment_method: PaymentMethod
   event_id: string | null
   note: string
+  // LS-15: the date monthly totals use (withdrawal date when booked via a card).
+  booked_on: string
+  card: TransactionCard | null
   created_at: string
   updated_at: string
   version: number
@@ -54,6 +66,9 @@ export interface TransactionDetail extends TransactionResponse {
 
 export interface TransactionQuery {
   month?: string
+  // LS-15: month filter basis. Default (omitted) is the booked date that monthly
+  // totals use; the calendar asks for purchase dates.
+  date_basis?: 'booked_on' | 'occurred_on'
   kind?: TransactionKind
   category_id?: string
   event_id?: string

@@ -1,4 +1,5 @@
 import type { TransactionCard } from './cards'
+import type { TransactionRecurring } from './recurring'
 
 // OpenAPI TransactionCreate / TransactionPatch / TransactionResponse / TransactionList.
 // JPY amounts are positive integer yen (1..999999999); business dates are YYYY-MM-DD in JST.
@@ -46,6 +47,8 @@ export interface TransactionResponse {
   // LS-15: the date monthly totals use (withdrawal date when booked via a card).
   booked_on: string
   card: TransactionCard | null
+  // LS-16: the recurring template and month this transaction records, if any.
+  recurring: TransactionRecurring | null
   created_at: string
   updated_at: string
   version: number

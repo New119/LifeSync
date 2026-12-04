@@ -3,6 +3,7 @@ import { DateTime } from 'luxon'
 import { isDate } from '../../lib/url-state'
 import type { Category } from '../../types/categories'
 import { checkedTransactionCard } from '../cards/cardsApi'
+import { checkedTransactionRecurring } from '../recurring/recurringApi'
 import type {
   LinkedPayPeriod,
   TransactionCreate,
@@ -108,9 +109,10 @@ function checkedTransaction(v: unknown): TransactionResponse {
     !isDate(v.booked_on)
   )
     throw new TransactionApiError(0)
-  let card
+  let card, recurring
   try {
     card = checkedTransactionCard(v.card ?? null)
+    recurring = checkedTransactionRecurring(v.recurring ?? null)
   } catch {
     throw new TransactionApiError(0)
   }
@@ -124,7 +126,7 @@ function checkedTransaction(v: unknown): TransactionResponse {
       : v.booked_on !== v.occurred_on
   )
     throw new TransactionApiError(0)
-  return { ...v, card } as unknown as TransactionResponse
+  return { ...v, card, recurring } as unknown as TransactionResponse
 }
 export async function listCategories(
   signal?: AbortSignal,

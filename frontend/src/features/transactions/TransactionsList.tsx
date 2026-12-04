@@ -4,6 +4,8 @@ import type { TransactionResponse } from '../../types/transactions'
 import type { TransactionSession } from './TransactionDialog'
 import { paymentLabels, yen } from './transactionState'
 import { cardBookingLabel } from '../cards/billing'
+import { recurringLabel } from '../recurring/recurringFormat'
+import '../recurring/recurring.css'
 export function TransactionsList({
   rows,
   categories,
@@ -52,6 +54,11 @@ export function TransactionsList({
                 {paymentLabels[row.payment_method]}
                 {row.card && (
                   <span className="card-booking">{cardBookingLabel(row.card)}</span>
+                )}
+                {row.recurring && (
+                  <span className="recurring-booking">
+                    {recurringLabel(row.recurring)}
+                  </span>
                 )}
               </td>
               <td>
@@ -105,6 +112,9 @@ export function TransactionsList({
               </p>
               {row.card && (
                 <p className="card-booking">{cardBookingLabel(row.card)}</p>
+              )}
+              {row.recurring && (
+                <p className="recurring-booking">{recurringLabel(row.recurring)}</p>
               )}
               <Button
                 aria-label={`${row.occurred_on} ${category(row.category_id)} ${yen(row.amount_yen)}の詳細・編集`}

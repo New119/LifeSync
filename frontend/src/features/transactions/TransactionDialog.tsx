@@ -22,6 +22,11 @@ import {
 } from './transactionState'
 import { TransactionForm } from './TransactionForm'
 import { cardBookingLabel } from '../cards/billing'
+import {
+  recurringDeleteWarning,
+  recurringLabel,
+} from '../recurring/recurringFormat'
+import '../recurring/recurring.css'
 const monthDay = (date: string) =>
   `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日`
 function payPeriodLabel(period: LinkedPayPeriod) {
@@ -219,6 +224,11 @@ export function TransactionDialog({
                   {payPeriodLabel(row.pay_period)}
                 </p>
               )}
+              {row.recurring && (
+                <p className="recurring-booking">
+                  {recurringLabel(row.recurring)}（{Number(row.recurring.month.slice(5, 7))}月分）
+                </p>
+              )}
               <p className="event-note">{row.note || 'メモなし'}</p>
               <p>
                 予定：
@@ -229,6 +239,11 @@ export function TransactionDialog({
               {mode === 'delete' && (
                 <p className="delete-warning">
                   この収支を削除すると元に戻せません。予定に紐付いている場合も取引レコード自体を削除します。予定は残ります。
+                </p>
+              )}
+              {mode === 'delete' && row.recurring && (
+                <p className="delete-warning">
+                  {recurringDeleteWarning(row.recurring)}
                 </p>
               )}
               {mode === 'delete' && row.pay_period && (

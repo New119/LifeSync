@@ -243,6 +243,58 @@ class Employer(CommonColumns, Base):
     )
 
 
+class Shift(CommonColumns, Base):
+    """One work shift (LS-25). Pay estimates are computed from these, never stored."""
+
+    __tablename__ = "shifts"
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"))
+    employer_id: Mapped[str] = mapped_column(String(36))
+    start_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    end_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    # JST date of start_at, derived by the server (clients cannot write it).
+    work_date: Mapped[date] = mapped_column(Date)
+    # Snapshot of the wage when the shift was registered (design 5.7).
+    hourly_wage_yen: Mapped[int] = mapped_column(Integer)
+    # Total unpaid break; with timed breaks it is their sum.
+    break_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    is_holiday: Mapped[bool] = mapped_column(
+        Boolean(create_constraint=True, name="is_holiday_boolean")
+    )
+    note: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    __table_args__ = (
+        *common_checks(),
+        UniqueConstraint("user_id", "id", name="uq_shifts_owner_id"),
+        ForeignKeyConstraint(
+            ["user_id", "employer_id"], ["employers.user_id", "employers.id"], ondelete="RESTRICT"
+        ),
+        CheckConstraint("end_at > start_at", name="period"),
+        CheckConstraint("hourly_wage_yen BETWEEN 1 AND 99999", name="hourly_wage_range"),
+        CheckConstraint("break_minutes BETWEEN 0 AND 1439", name="break_minutes_range"),
+        CheckConstraint("length(note) <= 500", name="note_length"),
+        Index("ix_shifts_user_start_at", "user_id", "start_at"),
+        Index("ix_shifts_user_employer_work_date", "user_id", "employer_id", "work_date"),
+    )
+
+
+class ShiftBreak(Base):
+    """A timed break inside a shift. Replaced as a whole with its shift (no own version)."""
+
+    __tablename__ = "shift_breaks"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36))
+    shift_id: Mapped[str] = mapped_column(String(36))
+    start_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    end_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["user_id", "shift_id"], ["shifts.user_id", "shifts.id"], ondelete="RESTRICT"
+        ),
+        CheckConstraint("length(id) = 36", name="id_length"),
+        CheckConstraint("end_at > start_at", name="period"),
+        Index("ix_shift_breaks_user_shift", "user_id", "shift_id"),
+    )
+
+
 class AuthCredential(Base):
     """One login credential per user (LS-14). Password hash and TOTP secret, never plaintext."""
 

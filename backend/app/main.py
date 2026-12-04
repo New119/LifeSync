@@ -17,6 +17,8 @@ from app.api.categories import router as categories_router
 from app.api.dependencies import CurrentUser, SettingsDependency, get_settings
 from app.api.employers import router as employers_router
 from app.api.events import router as events_router
+from app.api.payroll import router as payroll_router
+from app.api.shifts import router as shifts_router
 from app.api.summaries import router as summaries_router
 from app.api.transactions import router as transactions_router
 from app.core.config import ROOT, Settings
@@ -110,6 +112,8 @@ def create_app() -> FastAPI:
     app.include_router(budgets_router)
     app.include_router(summaries_router)
     app.include_router(employers_router)
+    app.include_router(shifts_router)
+    app.include_router(payroll_router)
 
     @app.get("/api/v1/health", response_model=HealthResponse, tags=["health"])
     def health() -> HealthResponse:

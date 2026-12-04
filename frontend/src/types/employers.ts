@@ -39,7 +39,10 @@ export type EmployerCreate = Pick<EmployerSettings, RequiredOnCreate> &
   Partial<Omit<EmployerSettings, RequiredOnCreate>>
 
 // Nullable settings may be cleared with null; every other field rejects null.
-export type EmployerPatch = { expected_version: number } & Partial<EmployerSettings>
+export type EmployerPatch = { expected_version: number } & Partial<EmployerSettings> & {
+  // With hourly_wage_yen: also apply it to shifts on or after this JST date (YYYY-MM-DD).
+  apply_wage_to_unconfirmed_from?: string
+}
 
 export interface EmployerResponse extends EmployerSettings {
   id: string

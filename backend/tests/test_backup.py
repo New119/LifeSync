@@ -104,6 +104,18 @@ def source(tmp_path, monkeypatch):
             },
         )
         assert response.status_code == 201, response.text
+        response = client.post(
+            "/api/v1/shifts",
+            json={
+                "employer_id": response.json()["id"],
+                "start_at": "2026-11-20T10:00:00+09:00",
+                "end_at": "2026-11-20T15:00:00+09:00",
+                "breaks": [
+                    {"start_at": "2026-11-20T12:00:00+09:00", "end_at": "2026-11-20T12:30:00+09:00"}
+                ],
+            },
+        )
+        assert response.status_code == 201, response.text
         for month, amount in [("2026-11", 30000), ("2026-10", 0)]:
             response = client.put(
                 f"/api/v1/budgets/{month}", json={"amount_yen": amount, "expected_version": None}
@@ -153,6 +165,8 @@ def test_backup_restore_round_trip_keeps_counts_totals_and_fk(source, tmp_path):
         "transactions": 5,
         "budgets": 2,
         "employers": 1,
+        "shifts": 1,
+        "shift_breaks": 1,
     }
     assert manifest["summary"]["linked_transactions"] == [2, 2000]
     if os.name == "posix":
@@ -376,7 +390,7 @@ def test_backup_from_older_revision_without_employers_still_restores(tmp_path):
     assert outcome.needs_upgrade and outcome.summary == result.summary
     migrate(tmp_path / "restored.db")
     upgraded = create_backup(tmp_path / "restored.db", tmp_path / "after", now=NOW).summary
-    assert upgraded["revision"] == "0003" and upgraded["counts"]["employers"] == 0
+    assert upgraded["revision"] == "0004" and upgraded["counts"]["employers"] == 0
     assert upgraded["counts"]["categories"] == 1  # バイト収入 added for the restored user
     assert "勤務先" not in backup_module.describe(result.summary)
     assert "勤務先0" in backup_module.describe(upgraded)

@@ -20,7 +20,8 @@ from app.db.seed import initialize
 from app.db.session import create_db_engine
 from app.main import create_app
 from app.models import AuthSession, Event, Transaction
-from app.services import auth
+from app.services import accounts, auth
+from app.services.email import MemorySender
 from app.services.recurring import record_due_for_all
 from tests.dbutil import database_url, on_postgres
 from tests.test_auth import PASSWORD, SECRET, Clock
@@ -199,6 +200,8 @@ def source(tmp_path, monkeypatch):
         with Session(engine) as s:
             auth.set_credentials(s, OWNER, PASSWORD, SECRET)
             auth.login(s, OWNER, PASSWORD, now.code())
+            assert accounts.set_email(s, OWNER, "owner@example.com")
+            accounts.issue_verification(s, MemorySender(), "https://127.0.0.1:8443", OWNER)
         # Sub-second UTC times survive the move.
         with engine.begin() as c:
             c.execute(

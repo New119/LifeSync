@@ -44,7 +44,8 @@ class LocalBoundary:
     """HTTP boundary for both modes; error replies never bypass the common envelope.
 
     local: 127.0.0.1 Host/Origin only (unauthenticated development).
-    remote: reached through `tailscale serve` on loopback; PUBLIC_ORIGIN is the only browser
+    remote/public: reached through a reverse proxy on loopback (`tailscale serve` for remote,
+    chosen in LS-18 for public); PUBLIC_ORIGIN is the only browser
     origin and login is enforced by the CurrentUser dependency, never by Host or peer address.
     An invalid configuration falls back to the local rules (data APIs then answer 503).
     """
@@ -59,7 +60,7 @@ class LocalBoundary:
         request = Request(scope)
         request.state.request_id = str(uuid4())
         settings = current_settings(scope)
-        remote = settings is not None and settings.access_mode == "remote"
+        remote = settings is not None and settings.requires_login  # remote or public
         if remote and settings is not None and settings.public_origin:
             hosts = {settings.public_host or "", "127.0.0.1:8000"}
             origins = {settings.public_origin}

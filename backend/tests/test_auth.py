@@ -599,3 +599,21 @@ def test_admin_cli_setup_reset_status_and_revoke(database, monkeypatch, capsys):
     assert "1件" in capsys.readouterr().out
     with Session(engine) as s:
         assert s.scalar(select(func.count()).select_from(AuthSession)) == 0
+
+
+def test_remote_login_takes_no_email_and_needs_the_code(remote):
+    """LS-17: the public-mode login fields do not change remote mode."""
+    client, _, now = remote
+    with_email = write(
+        client,
+        "POST",
+        "/api/v1/auth/login",
+        json={"password": PASSWORD, "code": now.code(), "email": "owner@example.com"},
+    )
+    assert with_email.status_code == 422
+    without_code = write(client, "POST", "/api/v1/auth/login", json={"password": PASSWORD})
+    assert without_code.status_code == 422
+    body = {"email": "a@example.com", "password": PASSWORD, "display_name": "A"}
+    registered = client.post("/api/v1/auth/register", json=body, headers={"Origin": ORIGIN})
+    assert registered.status_code == 404
+    assert login(client, now).status_code == 204

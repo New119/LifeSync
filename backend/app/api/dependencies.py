@@ -49,9 +49,12 @@ SessionDependency = Annotated[Session, Depends(get_session, scope="function")]
 def remote_session(
     request: Request, settings: Settings, session: Session
 ) -> auth.ActiveSession | None:
-    """remote mode: the session for this request's cookie, bound to LOCAL_USER_ID."""
+    """The session for this request's cookie. remote: bound to LOCAL_USER_ID. public: the
+    session's own user, whoever it is (LS-17); the user is never chosen by the request."""
     active = auth.authenticate(session, request.cookies.get(auth.SESSION_COOKIE))
-    if active is None or active.user_id != str(settings.local_user_id):
+    if active is None:
+        return None
+    if settings.access_mode == "remote" and active.user_id != str(settings.local_user_id):
         return None
     return active
 
@@ -67,8 +70,8 @@ def require_csrf(request: Request, active: auth.ActiveSession) -> None:
 def remote_login(
     request: Request, settings: SettingsDependency, session: SessionDependency
 ) -> auth.ActiveSession | None:
-    """remote mode: require a live session (+CSRF on writes). Never falls back to local."""
-    if settings.access_mode != "remote":
+    """remote/public: require a live session (+CSRF on writes). Never falls back to local."""
+    if not settings.requires_login:
         return None
     active = remote_session(request, settings, session)
     if active is None:
@@ -82,13 +85,17 @@ def get_current_user(
     session: SessionDependency,
     login: Annotated[auth.ActiveSession | None, Depends(remote_login)] = None,
 ) -> User:
-    if settings.local_user_id is None:
+    if settings.requires_login and login is None:
+        raise ApiError(401)  # Defensive: a direct call can never skip the login check.
+    if settings.access_mode == "public" and login is not None:
+        owner = login.user_id
+    elif settings.local_user_id is None:
         raise ApiError(503)
-    if settings.access_mode == "remote" and login is None:
-        raise ApiError(401)  # Defensive: a direct call can never skip the remote login check.
-    user = session.get(User, str(settings.local_user_id))
+    else:
+        owner = str(settings.local_user_id)
+    user = session.get(User, owner)
     if user is None:
-        raise ApiError(503)
+        raise ApiError(401 if settings.access_mode == "public" else 503)
     # End the read-only identity snapshot before a service's first conditional write.
     # Detach first so accessing user.id cannot silently start another read transaction.
     session.expunge(user)

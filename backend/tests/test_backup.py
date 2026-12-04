@@ -397,7 +397,7 @@ def test_backup_from_older_revision_without_employers_still_restores(tmp_path):
     assert outcome.needs_upgrade and outcome.summary == result.summary
     migrate(tmp_path / "restored.db")
     upgraded = create_backup(tmp_path / "restored.db", tmp_path / "after", now=NOW).summary
-    assert upgraded["revision"] == "0007" and upgraded["counts"]["employers"] == 0
+    assert upgraded["revision"] == "0008" and upgraded["counts"]["employers"] == 0
     assert upgraded["counts"]["categories"] == 1  # バイト収入 added for the restored user
     assert "勤務先" not in backup_module.describe(result.summary)
     assert "勤務先0" in backup_module.describe(upgraded)

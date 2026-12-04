@@ -1,0 +1,285 @@
+.work-page {
+  min-width: 0;
+}
+.work-page .page-heading {
+  flex-wrap: wrap;
+}
+.work-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.work-month {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+.work-month .field {
+  flex: 0 1 200px;
+}
+.work-section {
+  margin-bottom: 32px;
+  min-width: 0;
+}
+.work-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+  border-radius: 8px;
+  color: #78350f;
+  overflow-wrap: anywhere;
+}
+/* Estimates never share the look of actual amounts (spec 4.1). */
+.estimate-badge {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 8px;
+  border: 1px dashed #64748b;
+  border-radius: 999px;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.color-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+.employer-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.employer-list,
+.payroll-list,
+.work-totals {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.employer-row,
+.shift-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 16px;
+  margin-bottom: 8px;
+  text-align: left;
+  background: white;
+  border: 1px solid #e2e8f0;
+  border-left: 6px solid #475569;
+  border-radius: 10px;
+  color: inherit;
+}
+.employer-row:hover,
+.shift-row:hover {
+  background: #f8fafc;
+}
+.employer-row > span:first-child,
+.shift-row > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.employer-row .muted,
+.shift-row .muted,
+.payroll-row .muted {
+  display: block;
+  margin-top: 2px;
+}
+.shift-label {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  font-size: 12px;
+  font-weight: 700;
+}
+.shift-estimate-inline {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.shift-day h3 {
+  margin: 16px 0 8px;
+  font-size: 15px;
+}
+.payroll-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  margin-bottom: 8px;
+  border: 1px dashed #94a3b8;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.payroll-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.payroll-amount {
+  text-align: right;
+}
+.payroll-due {
+  display: block;
+  margin-top: 4px;
+  color: #92400e;
+  font-size: 13px;
+}
+.payroll-total {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 16px;
+}
+.work-totals {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.work-totals li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: white;
+  border: 1px solid #e2e8f0;
+}
+.archived-employers summary,
+.work-details summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+.work-form fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.work-form legend {
+  font-size: 14px;
+  font-weight: 550;
+  color: #475569;
+  margin-bottom: 6px;
+}
+.work-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.work-details {
+  display: grid;
+  gap: 14px;
+  padding: 4px 12px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+.work-details[open] > :not(summary) {
+  margin-top: 12px;
+}
+.check-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.check-field input {
+  width: 20px;
+  height: 20px;
+}
+.color-choices,
+.weekday-choices,
+.break-mode,
+.mode-choices {
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: 4px 16px !important;
+}
+.color-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+.break-rows {
+  display: grid;
+  gap: 8px;
+}
+.break-remove {
+  align-self: end;
+}
+.shift-estimate {
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  border: 1px dashed #94a3b8;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.shift-estimate p {
+  margin: 0;
+}
+.date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.date-grid-weekday {
+  text-align: center;
+  font-size: 12px;
+  color: #64748b;
+}
+.date-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: white;
+  cursor: pointer;
+}
+.date-cell input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.date-cell.is-checked {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: white;
+  font-weight: 700;
+}
+.date-cell:focus-within {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+@media (max-width: 767px) {
+  .payroll-amount {
+    text-align: left;
+  }
+  .work-actions .button {
+    flex: 1 1 auto;
+  }
+}

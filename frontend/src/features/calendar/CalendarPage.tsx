@@ -27,12 +27,19 @@ import {
   eventPeriod,
   eventTimeLabel,
 } from './calendarDate'
-import { toCalendarEvent } from './eventAdapter'
+import { SHIFT_PREFIX, toCalendarEvent, toShiftEvent } from './eventAdapter'
+import { useSearchParams } from 'react-router'
+import { useCalendarShifts } from './useCalendarShifts'
+import { ShiftDialog, type ShiftSession } from '../work/ShiftDialog'
+import { workError } from '../work/workApi'
+import { colorOf, shiftTimeLabel, warningText } from '../work/workFormat'
+import '../work/work.css'
 import { EventDialog, type EventSession } from './EventDialog'
 import { CalendarRenderBoundary } from './CalendarRenderBoundary'
 import { DayMoneyBadge, EventDayMoney, SelectedDayMoney } from './CalendarMoney'
 import { useCalendarMoney } from './useCalendarMoney'
 import { dayMoneyLabel } from './moneyByDate'
+import { yen } from '../transactions/transactionState'
 import './calendar.css'
 
 const CalendarView = lazy(() => import('./CalendarView'))
@@ -78,6 +85,18 @@ export function CalendarPage() {
     items: [],
   })
   const [session, setSession] = useState<EventSession | null>(null)
+  const [shiftSession, setShiftSession] = useState<ShiftSession | null>(null)
+  const [notice, setNotice] = useState('')
+  const [params, setParams] = useSearchParams()
+  const shiftsShown = params.get('shifts') !== '0'
+  const shiftData = useCalendarShifts(range, true, revision)
+  const activeEmployers = shiftData.employers.filter((e) => !e.is_archived)
+  const visibleShifts = useMemo(
+    () => (shiftsShown ? shiftData.shifts : []),
+    [shiftsShown, shiftData.shifts],
+  )
+  const shiftsOn = (value: string) =>
+    visibleShifts.filter((shift) => shift.work_date === value)
   const money = useCalendarMoney(range, revision)
   const key = range
     ? `${range.from}/${range.to}/${revision}/${dataRevision}`
@@ -85,8 +104,16 @@ export function CalendarPage() {
   const current =
     state.key === key ? state : { key, status: 'loading' as const, items: [] }
   const events = useMemo(
-    () => current.items.map(toCalendarEvent),
-    [current.items],
+    () => [
+      ...current.items.map(toCalendarEvent),
+      ...visibleShifts.map((shift) =>
+        toShiftEvent(
+          shift,
+          shiftData.employers.find((e) => e.id === shift.employer_id),
+        ),
+      ),
+    ],
+    [current.items, visibleShifts, shiftData.employers],
   )
   const selected = current.items
     .filter((event) => eventOverlapsDate(event, date))
@@ -175,13 +202,20 @@ export function CalendarPage() {
         description="予定と、日々の見通しを。"
         actions={
           !mobile && (
-            <Button
-              ref={addButton}
-              variant="primary"
-              onClick={() => setSession({ date })}
-            >
-              ＋ 予定を追加
-            </Button>
+            <div className="calendar-add">
+              <Button
+                ref={addButton}
+                variant="primary"
+                onClick={() => setSession({ date })}
+              >
+                ＋ 予定を追加
+              </Button>
+              {activeEmployers.length > 0 && (
+                <Button onClick={() => setShiftSession({ date })}>
+                  ＋ シフトを追加
+                </Button>
+              )}
+            </div>
           )
         }
         controls={
@@ -220,6 +254,22 @@ export function CalendarPage() {
               {!mobile && <option value="week">週</option>}
               <option value="day">日</option>
             </SelectField>
+            <label className="check-field calendar-shift-toggle">
+              <input
+                type="checkbox"
+                checked={shiftsShown}
+                onChange={(e) => {
+                  const show = e.target.checked
+                  setParams((previous) => {
+                    const next = new URLSearchParams(previous)
+                    if (show) next.delete('shifts')
+                    else next.set('shifts', '0')
+                    return next
+                  })
+                }}
+              />
+              シフトを重ねる
+            </label>
           </div>
         }
       />
@@ -236,6 +286,18 @@ export function CalendarPage() {
       )}
       {current.status === 'success' && !current.items.length && (
         <p className="calendar-feedback">この表示範囲に予定はありません。</p>
+      )}
+      {shiftsShown && shiftData.status === 'error' && (
+        <div className="calendar-error" role="alert">
+          <p>シフトを表示できません。{workError(shiftData.error)}</p>
+          <Button onClick={refresh}>シフトを再取得</Button>
+        </div>
+      )}
+      {notice && (
+        <p className="work-notice" role="status">
+          {notice}
+          <Button onClick={() => setNotice('')}>閉じる</Button>
+        </p>
       )}
       <CalendarRenderBoundary>
         <section
@@ -283,7 +345,8 @@ export function CalendarPage() {
                   allDayRow = info.view.type !== viewNames.month,
                   count = current.items.filter((event) =>
                     eventOverlapsDate(event, value),
-                  ).length
+                  ).length,
+                  shiftCount = shiftsOn(value).length
                 return (
                   <button
                     type="button"
@@ -291,7 +354,7 @@ export function CalendarPage() {
                     aria-label={
                       allDayRow
                         ? `${value}の終日予定を追加`
-                        : `${value}を選択${current.status === 'success' ? `、予定${count}件` : ''}${dayMoneyLabel(money.status, money.data, value)}`
+                        : `${value}を選択${current.status === 'success' ? `、予定${count}件` : ''}${shiftCount ? `、シフト${shiftCount}件` : ''}${dayMoneyLabel(money.status, money.data, value)}`
                     }
                     aria-pressed={value === date}
                     onClick={(e) => {
@@ -303,6 +366,11 @@ export function CalendarPage() {
                     {mobile && !allDayRow && count > 0 && (
                       <span className="calendar-day-count">{count}件</span>
                     )}
+                    {mobile && !allDayRow && shiftCount > 0 && (
+                      <span className="calendar-day-shift" aria-hidden="true">
+                        勤務
+                      </span>
+                    )}
                     <DayMoneyBadge
                       money={money}
                       date={value}
@@ -311,7 +379,28 @@ export function CalendarPage() {
                   </button>
                 )
               }}
-              eventContent={(info) => (
+              eventContent={(info) =>
+                info.event.id.startsWith(SHIFT_PREFIX) ? (
+                  <button
+                    className="calendar-event calendar-shift-event"
+                    type="button"
+                    style={{
+                      borderLeftColor: info.event.extendedProps.color as string,
+                    }}
+                    aria-label={`シフト：${info.event.title} ${info.timeText}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setShiftSession({
+                        id: info.event.extendedProps.shiftId as string,
+                      })
+                    }}
+                  >
+                    <span className="shift-label">勤務</span>
+                    <span>
+                      {info.timeText} {info.event.title}
+                    </span>
+                  </button>
+                ) : (
                 <button
                   className="calendar-event"
                   type="button"
@@ -366,6 +455,31 @@ export function CalendarPage() {
             </button>
           )
         })}
+        {shiftsOn(date).map((shift) => {
+          const employer = shiftData.employers.find(
+            (e) => e.id === shift.employer_id,
+          )
+          return (
+            <button
+              key={shift.id}
+              type="button"
+              className="selected-event selected-shift"
+              style={{ borderLeftColor: colorOf(employer?.color_key ?? '') }}
+              onClick={() => setShiftSession({ id: shift.id })}
+            >
+              <span className="shift-label">勤務</span>
+              <span>
+                <strong>
+                  {shiftTimeLabel(shift)} {employer?.name ?? '勤務先'}
+                </strong>
+                <span className="muted">
+                  見込み {yen(shift.estimate.wage_yen)}（未確定）
+                </span>
+              </span>
+              <span aria-hidden="true">›</span>
+            </button>
+          )
+        })}
         <SelectedDayMoney money={money} date={date} events={current.items} />
         {mobile && (
           <Button
@@ -377,7 +491,31 @@ export function CalendarPage() {
             ＋ 予定を追加
           </Button>
         )}
+        {mobile && activeEmployers.length > 0 && (
+          <Button
+            className="mobile-add-event"
+            onClick={() => setShiftSession({ date })}
+          >
+            ＋ シフトを追加
+          </Button>
+        )}
       </section>
+      {shiftSession && (
+        <ShiftDialog
+          key={shiftSession.id ?? 'new'}
+          session={shiftSession}
+          employers={shiftData.employers}
+          onClose={() => setShiftSession(null)}
+          onSaved={(warnings) =>
+            setNotice(
+              warnings.length
+                ? warningText(warnings, shiftData.employers)
+                : '',
+            )
+          }
+          returnFocusRef={addButton}
+        />
+      )}
       {session && (
         <EventDialog
           key={session.id ?? 'new'}

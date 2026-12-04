@@ -32,6 +32,9 @@ from app.core.config import Settings
 JST = ZoneInfo("Asia/Tokyo")
 FORMAT = 1
 TABLES = ("users", "categories", "events", "transactions", "budgets")
+# Tables added by later migrations. Counted only when present, so the summaries (and
+# manifests) of backups taken at older revisions stay unchanged and still verify.
+LATER_TABLES = ("employers",)
 NAME = re.compile(r"^lifesync-(\d{8}-\d{6})(?:-(\d+))?\.db$")
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -92,9 +95,14 @@ def summarize(connection: sqlite3.Connection) -> Summary:
     """Counts and money totals used to prove that a copy matches its source."""
     try:
         revision = connection.execute("SELECT version_num FROM alembic_version").fetchall()
+        present = {
+            row[0]
+            for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        tables = TABLES + tuple(table for table in LATER_TABLES if table in present)
         counts = {
             table: connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
-            for table in TABLES
+            for table in tables
         }
         monthly = connection.execute(
             "SELECT user_id, substr(occurred_on, 1, 7), kind, count(*), sum(amount_yen) "
@@ -310,10 +318,12 @@ def describe(summary: Summary) -> str:
     counts = summary["counts"]
     income = sum(row[4] for row in summary["monthly_transactions"] if row[2] == "income")
     expense = sum(row[4] for row in summary["monthly_transactions"] if row[2] == "expense")
+    employers = f" / 勤務先{counts['employers']}" if "employers" in counts else ""
     return (
         f"  マイグレーション版: {summary['revision']}\n"
         f"  件数: ユーザー{counts['users']} / カテゴリ{counts['categories']} / "
-        f"予定{counts['events']} / 収支{counts['transactions']} / 予算{counts['budgets']}\n"
+        f"予定{counts['events']} / 収支{counts['transactions']} / 予算{counts['budgets']}"
+        f"{employers}\n"
         f"  収支合計: 収入{income:,}円 / 支出{expense:,}円（"
         f"{len({row[1] for row in summary['monthly_transactions']})}か月分）、"
         f"予定に紐付く収支{summary['linked_transactions'][0]}件"

@@ -2,16 +2,16 @@ from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import ApiError
-from app.models import Budget, Category, Event, Transaction, User
+from app.models import Budget, Category, Employer, Event, Transaction, User
 
 
-def owned_select[T: (Category, Event, Transaction, Budget)](
+def owned_select[T: (Category, Event, Transaction, Budget, Employer)](
     model: type[T], user: User
 ) -> Select[T]:
     return select(model).where(model.user_id == user.id)
 
 
-def get_owned[T: (Category, Event, Transaction, Budget)](
+def get_owned[T: (Category, Event, Transaction, Budget, Employer)](
     session: Session,
     model: type[T],
     identifier: str,

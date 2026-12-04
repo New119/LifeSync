@@ -134,6 +134,115 @@ class Budget(CommonColumns, Base):
     )
 
 
+EMPLOYER_COLOR_KEYS = ("teal", "amber", "violet", "rose", "sky", "lime")
+COMMUTE_MODES = ("none", "per_shift_day", "monthly_fixed")
+ROUNDING_MODES = ("half_up", "floor", "ceil")
+
+
+def _in(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN ({', '.join(repr(value) for value in values)})"
+
+
+class Employer(CommonColumns, Base):
+    """Workplace settings for shift pay estimates (LS-24). Rates are user input, not law."""
+
+    __tablename__ = "employers"
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"))
+    name: Mapped[str] = mapped_column(String(60))
+    color_key: Mapped[str] = mapped_column(String(10))
+    hourly_wage_yen: Mapped[int] = mapped_column(Integer)
+    night_premium_enabled: Mapped[bool] = mapped_column(
+        Boolean(create_constraint=True, name="night_premium_enabled_boolean")
+    )
+    # Minutes after 00:00 JST (0..1439); the API exposes them as "HH:MM".
+    night_start_minute: Mapped[int | None] = mapped_column(Integer)
+    night_end_minute: Mapped[int | None] = mapped_column(Integer)
+    night_premium_bp: Mapped[int | None] = mapped_column(Integer)
+    # Canonical ISO weekdays, ascending and comma separated ("6,7"); empty means none.
+    holiday_weekdays: Mapped[str] = mapped_column(String(13), default="", server_default="")
+    holiday_premium_bp: Mapped[int | None] = mapped_column(Integer)
+    holiday_add_yen_per_hour: Mapped[int | None] = mapped_column(Integer)
+    overtime_enabled: Mapped[bool] = mapped_column(
+        Boolean(create_constraint=True, name="overtime_enabled_boolean")
+    )
+    daily_overtime_threshold_minutes: Mapped[int | None] = mapped_column(Integer)
+    overtime_premium_bp: Mapped[int | None] = mapped_column(Integer)
+    commute_mode: Mapped[str] = mapped_column(String(13))
+    commute_amount_yen: Mapped[int | None] = mapped_column(BigInteger)
+    commute_cap_yen: Mapped[int | None] = mapped_column(BigInteger)
+    closing_day: Mapped[int] = mapped_column(Integer)
+    pay_month_offset: Mapped[int] = mapped_column(Integer)
+    pay_day: Mapped[int] = mapped_column(Integer)
+    rounding_mode: Mapped[str] = mapped_column(String(7))
+    default_income_category_id: Mapped[str] = mapped_column(String(36))
+    is_archived: Mapped[bool] = mapped_column(
+        Boolean(create_constraint=True, name="is_archived_boolean"),
+        default=False,
+        server_default="0",
+    )
+    note: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    __table_args__ = (
+        *common_checks(),
+        UniqueConstraint("user_id", "id", name="uq_employers_owner_id"),
+        UniqueConstraint("user_id", "name"),
+        ForeignKeyConstraint(
+            ["user_id", "default_income_category_id"],
+            ["categories.user_id", "categories.id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("length(trim(name)) BETWEEN 1 AND 60", name="name_length"),
+        CheckConstraint(_in("color_key", EMPLOYER_COLOR_KEYS), name="color_key"),
+        CheckConstraint("hourly_wage_yen BETWEEN 1 AND 99999", name="hourly_wage_range"),
+        CheckConstraint(
+            "(night_start_minute IS NULL OR night_start_minute BETWEEN 0 AND 1439)"
+            " AND (night_end_minute IS NULL OR night_end_minute BETWEEN 0 AND 1439)"
+            " AND (night_premium_bp IS NULL OR night_premium_bp BETWEEN 0 AND 10000)",
+            name="night_range",
+        ),
+        CheckConstraint(
+            "night_premium_enabled = false OR (night_start_minute IS NOT NULL"
+            " AND night_end_minute IS NOT NULL AND night_premium_bp IS NOT NULL"
+            " AND night_start_minute <> night_end_minute)",
+            name="night_required",
+        ),
+        CheckConstraint("length(holiday_weekdays) <= 13", name="holiday_weekdays_length"),
+        CheckConstraint(
+            "(holiday_premium_bp IS NULL OR holiday_premium_bp BETWEEN 0 AND 10000)"
+            " AND (holiday_add_yen_per_hour IS NULL OR holiday_add_yen_per_hour"
+            " BETWEEN 0 AND 99999)"
+            " AND (holiday_premium_bp IS NULL OR holiday_add_yen_per_hour IS NULL)",
+            name="holiday_premium",
+        ),
+        CheckConstraint(
+            "(daily_overtime_threshold_minutes IS NULL"
+            " OR daily_overtime_threshold_minutes BETWEEN 1 AND 1440)"
+            " AND (overtime_premium_bp IS NULL OR overtime_premium_bp BETWEEN 0 AND 10000)"
+            " AND (overtime_enabled = false OR (daily_overtime_threshold_minutes IS NOT NULL"
+            " AND overtime_premium_bp IS NOT NULL))",
+            name="overtime",
+        ),
+        CheckConstraint(_in("commute_mode", COMMUTE_MODES), name="commute_mode"),
+        CheckConstraint(
+            "(commute_amount_yen IS NULL OR commute_amount_yen BETWEEN 0 AND 999999999)"
+            " AND (commute_cap_yen IS NULL OR commute_cap_yen BETWEEN 0 AND 999999999)"
+            " AND (commute_mode = 'none' OR commute_amount_yen IS NOT NULL)",
+            name="commute_amount",
+        ),
+        CheckConstraint(
+            "closing_day BETWEEN 1 AND 31 AND pay_day BETWEEN 1 AND 31"
+            " AND pay_month_offset BETWEEN 0 AND 2",
+            name="pay_schedule_range",
+        ),
+        # Same-month pay must fall after closing in every month (February clamps to 28).
+        CheckConstraint(
+            "pay_month_offset > 0 OR (pay_day > closing_day AND closing_day < 28)",
+            name="pay_after_closing",
+        ),
+        CheckConstraint(_in("rounding_mode", ROUNDING_MODES), name="rounding_mode"),
+        CheckConstraint("length(note) <= 500", name="note_length"),
+    )
+
+
 class AuthCredential(Base):
     """One login credential per user (LS-14). Password hash and TOTP secret, never plaintext."""
 

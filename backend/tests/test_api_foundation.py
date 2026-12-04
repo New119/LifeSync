@@ -191,7 +191,7 @@ def test_list_and_dependency_override(environment):
         app.dependency_overrides[get_current_user] = lambda: other_user
         theirs = set(client.get("/_test/categories").json())
         assert client.get("/api/v1/me").json()["id"] == str(OTHER)
-    assert len(mine) == len(theirs) == 10
+    assert len(mine) == len(theirs) == 11
     assert mine.isdisjoint(theirs)
     app.dependency_overrides.pop(get_current_user)
     assert set(client.get("/_test/categories").json()) == mine

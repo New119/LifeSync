@@ -5,11 +5,11 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import ApiError
 from app.db.base import utc_now
-from app.models import Event, Transaction, User
+from app.models import Employer, Event, Transaction, User
 from app.services.ownership import get_owned
 
 
-def classify_missing[T: (Event, Transaction)](
+def classify_missing[T: (Event, Transaction, Employer)](
     session: Session,
     model: type[T],
     user: User,
@@ -19,7 +19,7 @@ def classify_missing[T: (Event, Transaction)](
     raise ApiError(409)
 
 
-def claim_owned[T: (Event, Transaction)](
+def claim_owned[T: (Event, Transaction, Employer)](
     session: Session,
     model: type[T],
     user: User,

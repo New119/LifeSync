@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 import pytest
 from alembic import command
@@ -69,7 +69,7 @@ def test_empty_database_and_migration_reproduction(tmp_path):
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         with engine.connect() as c:
-            assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0002"
+            assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0003"
             schemas.append(
                 c.execute(
                     text(
@@ -85,6 +85,7 @@ def test_empty_database_and_migration_reproduction(tmp_path):
             "events",
             "transactions",
             "budgets",
+            "employers",
             "auth_credentials",
             "auth_sessions",
             "alembic_version",
@@ -191,8 +192,14 @@ def test_seed_is_idempotent_and_preserves_existing_data(database):
         }
         assert {name for kind, name, order in categories if kind == "income"} == {
             "給与",
+            "バイト収入",
             "その他収入",
         }
+        assert sorted((order, name) for kind, name, order in categories if kind == "income") == [
+            (0, "給与"),
+            (1, "バイト収入"),
+            (2, "その他収入"),
+        ]
         assert sorted(order for kind, name, order in categories if kind == "expense") == list(
             range(8)
         )
@@ -454,3 +461,95 @@ def test_settings_use_stable_path_and_validate_uuid(monkeypatch, tmp_path):
     assert settings.local_user_id is None
     with pytest.raises(ValidationError):
         Settings(_env_file=None, local_user_id="not-a-uuid")
+
+
+def test_0003_adds_part_time_category_to_existing_data(tmp_path):
+    url = f"sqlite:///{tmp_path / 'existing.db'}"
+    config = migration_config(url)
+    command.upgrade(config, "0002")
+    engine = create_db_engine(url)
+    now = "2026-11-01 00:00:00.000000"  # SQLAlchemy's SQLite DateTime storage format
+    salary = str(uuid4())
+    with engine.begin() as c:
+        # OWNER: the pre-LS-24 seed (給与=0, その他収入=1) with a transaction.
+        # OTHER: already has バイト収入 (e.g. seeded by the new code before migrating).
+        for owner in (OWNER, OTHER):
+            c.execute(
+                text(
+                    "INSERT INTO users (id, display_name, timezone, currency, created_at, "
+                    "updated_at, version) VALUES (:id, 'u', 'Asia/Tokyo', 'JPY', :n, :n, 1)"
+                ),
+                {"id": str(owner), "n": now},
+            )
+        rows = [
+            (salary, OWNER, "給与", 0),
+            (str(uuid4()), OWNER, "その他収入", 1),
+            (str(uuid4()), OTHER, "給与", 0),
+            (str(uuid4()), OTHER, "その他収入", 5),
+            (str(uuid4()), OTHER, "バイト収入", 4),
+        ]
+        for identifier, owner, name, order in rows:
+            c.execute(
+                text(
+                    "INSERT INTO categories (id, user_id, kind, name, sort_order, created_at, "
+                    "updated_at, version) VALUES (:id, :u, 'income', :name, :o, :n, :n, 1)"
+                ),
+                {"id": identifier, "u": str(owner), "name": name, "o": order, "n": now},
+            )
+        c.execute(
+            text(
+                "INSERT INTO transactions (id, user_id, kind, amount_yen, occurred_on, "
+                "category_id, payment_method, note, created_at, updated_at, version) VALUES "
+                "(:id, :u, 'income', 50000, '2026-11-25', :c, 'bank', '', :n, :n, 1)"
+            ),
+            {"id": str(uuid4()), "u": str(OWNER), "c": salary, "n": now},
+        )
+
+    def income(owner):
+        with engine.connect() as c:
+            return c.execute(
+                select(Category.name, Category.sort_order, Category.id)
+                .where(Category.user_id == str(owner), Category.kind == "income")
+                .order_by(Category.sort_order)
+            ).all()
+
+    other_before = income(OTHER)
+    command.upgrade(config, "head")
+    mine = income(OWNER)
+    assert [(name, order) for name, order, _ in mine] == [
+        ("給与", 0),
+        ("バイト収入", 1),
+        ("その他収入", 2),
+    ]
+    assert mine[1][2] == str(uuid5(OWNER, "income:バイト収入"))
+    with session_factory(engine)() as session:
+        added = session.get(Category, mine[1][2])
+        assert added is not None and added.created_at.tzinfo is UTC
+        assert abs(datetime.now(UTC) - added.created_at) < timedelta(minutes=5)
+        raw = session.execute(
+            text("SELECT created_at FROM categories WHERE id = :id"), {"id": added.id}
+        ).scalar_one()
+        assert "+" not in raw and raw.count(":") == 2
+    assert income(OTHER) == other_before
+    initialize(engine, OWNER)
+    initialize(engine, OTHER)
+    assert income(OWNER) == mine and income(OTHER) == other_before
+    with engine.connect() as c:
+        assert c.scalar(select(func.sum(Transaction.amount_yen))) == 50000
+        assert c.execute(text("PRAGMA foreign_key_check")).all() == []
+
+    # Downgrade refuses while a transaction uses バイト収入 and changes nothing.
+    with engine.begin() as c:
+        c.execute(text("UPDATE transactions SET category_id = :c"), {"c": mine[1][2]})
+    with pytest.raises(RuntimeError, match="バイト収入"):
+        command.downgrade(config, "0002")
+    assert income(OWNER) == mine
+    assert "employers" in inspect(engine).get_table_names()
+    with engine.begin() as c:
+        c.execute(text("UPDATE transactions SET category_id = :c"), {"c": salary})
+    command.downgrade(config, "0002")
+    assert [(name, order) for name, order, _ in income(OWNER)] == [("給与", 0), ("その他収入", 1)]
+    assert "employers" not in inspect(engine).get_table_names()
+    command.upgrade(config, "head")
+    assert income(OWNER)[1][:2] == ("バイト収入", 1)
+    engine.dispose()

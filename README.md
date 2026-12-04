@@ -67,7 +67,7 @@ uv run python -m app.db.seed
 uv run alembic check
 ```
 
-初期化は1人のローカルユーザーと支出8・収入2カテゴリを作成し、再実行では重複せず既存の値も上書きしません。金額・取引履歴は登録しません。`LOCAL_USER_ID` 未設定・不正UUIDなら初期化は失敗します。
+初期化は1人のローカルユーザーと支出8・収入3カテゴリ（収入は給与・バイト収入・その他収入）を作成し、再実行では重複せず既存の値も上書きしません。金額・取引履歴は登録しません。`LOCAL_USER_ID` 未設定・不正UUIDなら初期化は失敗します。
 
 `DATABASE_URL` 省略時は作業ディレクトリに依存せず、リポジトリ直下の `data/lifesync.db` を使います。別のローカルDBを使う場合は `.env` に `DATABASE_URL` を設定します。SQLiteの絶対パスURLはLinuxでは `sqlite:////absolute/path/db.sqlite3`、Windowsでは `sqlite:///C:/path/db.sqlite3` です。親ディレクトリはDB接続の準備時に作成します。
 
@@ -341,6 +341,34 @@ GETは `{"month":"2026-11","budget":null}` またはbudgetに予算オブジェ�
 by_categoryはcategory_id/name/amount_yenを持ち、支出があるカテゴリのみを支出額降順・sort_order昇順・id昇順で返します。内訳合計はexpense_yenと一致します。取引日occurred_onを日付のまま月初以上・翌月初未満で検索し、予定日・監査日時・カード引落日は使いません。9999-12では表現上限まで検索します。予定に紐付いた支出も元の取引を1回だけ集計します。
 
 月次の全SELECTは明示的な1つの読取トランザクションで行います。SQLite接続のautocommit=Falseにより実際のDBトランザクションとスナップショットを維持します。予算はUNIQUE(user_id, month_start)、更新・削除は所有者/月/versionを条件にした原子的操作で競合を検出し、失敗はrollbackします。DBスキーマ・WAL設定・依存関係は変更していません。型は `src/types/budgets.ts` / `src/types/summaries.ts`、契約は `/openapi.json` を参照してください。
+
+### 勤務先API（LS-24）
+
+シフト管理・バイト収入（[設計書](docs/LifeSync_shift_income_design.md)）の最初の段階です。画面はまだなく（LS-26）、シフトや給与見込みもまだありません（LS-25以降）。
+
+| Method | パス | 正常応答 |
+| --- | --- | --- |
+| GET | `/api/v1/employers` | 200、items/total/limit/offset（登録順。`include_archived=true` でアーカイブ済みも含む） |
+| POST | `/api/v1/employers` | 201、勤務先 |
+| GET | `/api/v1/employers/{id}` | 200、勤務先 |
+| PATCH | `/api/v1/employers/{id}` | 200、勤務先（部分更新、`expected_version` 必須） |
+| DELETE | `/api/v1/employers/{id}?expected_version=1` | 204、本文なし |
+
+作成に必須なのは `name`（1〜60文字、同じユーザー内で重複不可＝409）、`hourly_wage_yen`（1〜99,999）、`closing_day`・`pay_day`（1〜31、月の日数を超えたら月末）、`pay_month_offset`（0=当月・1=翌月・2=翌々月）です。当月払いは、どの月でも給料日が締め日より後になる設定だけを受け付けます（例：20日締め当月15日払いは422）。
+
+深夜・休日・時間外の割増、交通費、端数処理は**勤務先ごとの入力値**で、法令の値を既定値にしていません。省略時は割増なし・交通費なし・四捨五入です。割増率はベーシスポイント（2500＝25%）、深夜帯は日本時間の `"HH:MM"`、休日の曜日はISO番号（1=月〜7=日）の配列です。割増を有効にしたときは対応する値が必須で、休日割増は率（`holiday_premium_bp`）か時給加算（`holiday_add_yen_per_hour`）のどちらか一方です。給与の収入カテゴリ `default_income_category_id` は省略すると「バイト収入」になり、自分の収入カテゴリだけを指定できます（支出カテゴリは422、他人のカテゴリは404）。
+
+PATCHで割増をOFFにしても値は残ります。値を消すときは `null` を送ります（`null` にできるのは割増・交通費の数値と深夜帯の時刻だけ）。変更後の全体を作成時と同じ規則で検証し、違反すれば何も変更せず422です。古いversionは409、他人の勤務先は404です。退職した勤務先は削除せず `is_archived: true` にできます。型は `src/types/employers.ts`、契約は `/openapi.json` を参照してください。
+
+**既存DBの更新**：マイグレーション0003で `employers` テーブルを作り、既存ユーザーに収入カテゴリ「バイト収入」を追加します（給与の次。初期値どおりの並び順なら「その他収入」を1つ後ろへずらします）。取引は変更しません。適用前にバックアップを取ってください。
+
+```sh
+cd backend
+uv run python -m app.db.backup create --keep 7
+uv run alembic upgrade head
+```
+
+0003を戻す（`uv run alembic downgrade 0002`）と**勤務先の設定はすべて削除**され、「バイト収入」カテゴリも削除されます。「バイト収入」の収支が1件でもあれば、データを守るためダウングレードは失敗します。バックアップは `employers` があれば件数も記録・検証し、0002以前のバックアップもそのまま検証・復元できます。
 
 ### 検査・テスト
 

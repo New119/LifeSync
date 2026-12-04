@@ -9,9 +9,11 @@ from sqlalchemy.orm import Session
 from app.core.dates import month_bounds
 from app.core.errors import ApiError
 from app.db.base import utc_now
-from app.models import Category, Event, Transaction, User
+from app.models import Category, Employer, Event, PayPeriod, PayPeriodShift, Transaction, User
 from app.schemas.transactions import (
+    LinkedPayPeriod,
     TransactionCreate,
+    TransactionDetail,
     TransactionList,
     TransactionPatch,
     TransactionQuery,
@@ -140,6 +142,11 @@ def patch_transaction(
             raise RequestValidationError(exc.errors()) from None
         validate_date(checked, today)
         validate_related(session, user, checked)
+        if checked.kind != "income" and linked_period(session, user, identifier) is not None:
+            # Confirmed pay is income; undo the confirmation instead (design 3.4).
+            raise RequestValidationError(
+                [{"loc": ("body", "kind"), "msg": "invalid", "type": "value_error"}]
+            )
         changed = session.scalar(
             update(Transaction)
             .where(
@@ -161,10 +168,60 @@ def patch_transaction(
         raise
 
 
+def linked_period(session: Session, user: User, identifier: str) -> PayPeriod | None:
+    return session.scalar(
+        owned_select(PayPeriod, user).where(PayPeriod.transaction_id == identifier)
+    )
+
+
+def transaction_detail(session: Session, user: User, identifier: str) -> TransactionDetail:
+    row = get_owned(session, Transaction, identifier, user)
+    period = linked_period(session, user, identifier)
+    linked = None
+    if period is not None:
+        employer = get_owned(session, Employer, period.employer_id, user)
+        linked = LinkedPayPeriod(
+            id=period.id,
+            version=period.version,
+            employer_id=employer.id,
+            employer_name=employer.name,
+            period_start=period.period_start,
+            period_end=period.period_end,
+        )
+    return TransactionDetail(
+        **TransactionResponse.model_validate(row).model_dump(), pay_period=linked
+    )
+
+
 def delete_transaction(
     session: Session, user: User, identifier: str, expected_version: int
 ) -> None:
     try:
+        # Write first (no version change) so the period lookup below runs under the lock.
+        claimed = session.scalar(
+            update(Transaction)
+            .where(
+                Transaction.id == identifier,
+                Transaction.user_id == user.id,
+                Transaction.version == expected_version,
+            )
+            .values(version=Transaction.version)
+            .returning(Transaction.id)
+        )
+        if claimed is None:
+            classify_missing(session, Transaction, user, identifier)
+        period = linked_period(session, user, identifier)
+        if period is not None:
+            # Deleting confirmed pay returns its period to unconfirmed (design 3.4, ST-10).
+            session.execute(
+                delete(PayPeriodShift).where(
+                    PayPeriodShift.user_id == user.id,
+                    PayPeriodShift.pay_period_id == period.id,
+                )
+            )
+            session.execute(
+                delete(PayPeriod).where(PayPeriod.user_id == user.id, PayPeriod.id == period.id)
+            )
         deleted = session.scalar(
             delete(Transaction)
             .where(

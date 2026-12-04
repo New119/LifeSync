@@ -30,6 +30,13 @@ URL = "/api/v1/transactions"
 EVENTS = "/api/v1/events"
 
 
+def detail(client, identifier):
+    """GET /transactions/{id} adds pay_period (LS-27); unlinked rows report null."""
+    body = client.get(f"{URL}/{identifier}").json()
+    assert body.pop("pay_period") is None
+    return body
+
+
 def make_app(url, owner=OWNER):
     app = create_app()
     app.dependency_overrides[get_settings] = lambda: Settings(
@@ -145,7 +152,7 @@ def test_create_get_money_dates_and_metadata(api, kind, payment):
     assert (
         row["version"] == 1 and row["created_at"].endswith("Z") and row["updated_at"].endswith("Z")
     )
-    assert api[0].get(f"{URL}/{row['id']}").json() == row
+    assert detail(api[0], row["id"]) == row
     with api[1].connect() as c:
         assert c.scalar(select(Transaction.occurred_on)) == date(2026, 11, 13)
         assert c.scalar(select(func.count()).select_from(Transaction)) == 1
@@ -163,7 +170,7 @@ def test_invalid_amount_insert_and_patch(api, amount):
     error(
         client.patch(f"{URL}/{row['id']}", json={"expected_version": 1, "amount_yen": amount}), 422
     )
-    assert client.get(f"{URL}/{row['id']}").json() == row
+    assert detail(client, row["id"]) == row
 
 
 @pytest.mark.parametrize(
@@ -217,7 +224,7 @@ def test_related_ownership_insert_and_patch(api, relation, foreign):
     error(client.post(URL, json=payload(api) | change), 404)
     row = create(api)
     error(client.patch(f"{URL}/{row['id']}", json={"expected_version": 1} | change), 404)
-    assert client.get(f"{URL}/{row['id']}").json() == row
+    assert detail(client, row["id"]) == row
     query = {"category_id": identifier} if relation == "category" else {"event_id": identifier}
     error(listing(api, **query), 404)
 
@@ -233,7 +240,7 @@ def test_category_kind_mismatch(api, kind, category):
         ),
         422,
     )
-    assert api[0].get(f"{URL}/{row['id']}").json() == row
+    assert detail(api[0], row["id"]) == row
 
 
 def test_income_link_requires_explicit_release_and_category(api):
@@ -393,7 +400,7 @@ def test_partial_patch_conflict_nulls_and_rollback(api):
             api[0].patch(path, json={"expected_version": 2} | change),
             404 if "category_id" in change else 422,
         )
-        assert api[0].get(path).json() == updated
+        assert detail(api[0], updated["id"]) == updated
     for field in ["kind", "amount_yen", "occurred_on", "category_id", "payment_method", "note"]:
         error(api[0].patch(path, json={"expected_version": 2, field: None}), 422)
     for body in [
@@ -403,7 +410,7 @@ def test_partial_patch_conflict_nulls_and_rollback(api):
         {"expected_version": 2},
     ]:
         error(api[0].patch(path, json=body), 422)
-    assert api[0].get(path).json() == updated
+    assert detail(api[0], updated["id"]) == updated
 
 
 def test_event_integration_a_b_d_no_double_count(api):
@@ -449,7 +456,7 @@ def test_event_delete_integration_c_and_stale_transaction_version(api):
     )
     assert response.status_code == 204 and response.content == b""
     for old in rows:
-        current = client.get(f"{URL}/{old['id']}").json()
+        current = detail(client, old["id"])
         assert (
             current["event_id"] is None
             and current["version"] == 2
@@ -503,7 +510,7 @@ def test_simultaneous_update_two_connections(api):
         responses = list(pool.map(run, [0, 1]))
     assert sorted(r.status_code for r in responses) == [200, 409]
     winner = next(r.json() for r in responses if r.status_code == 200)
-    current = client.get(f"{URL}/{row['id']}").json()
+    current = detail(client, row["id"])
     assert current["amount_yen"] == winner["amount_yen"] and current["version"] == 2
 
 
@@ -591,7 +598,7 @@ def test_second_write_failure_rolls_back_claim(api):
         )
     response = client.patch(f"{URL}/{row['id']}", json={"expected_version": 1, "note": "injected"})
     error(response, 409)
-    assert client.get(f"{URL}/{row['id']}").json() == row
+    assert detail(client, row["id"]) == row
 
 
 def test_openapi_contract(api):
@@ -662,7 +669,7 @@ def test_patch_link_races_event_delete(api):
     with ThreadPoolExecutor(max_workers=2) as pool:
         patched, deleted = list(pool.map(run, [0, 1]))
     assert deleted.status_code == 204 and patched.status_code in (200, 404)
-    current = client.get(f"{URL}/{row['id']}").json()
+    current = detail(client, row["id"])
     assert current["event_id"] is None and current["amount_yen"] == 1200
     assert current["version"] == (3 if patched.status_code == 200 else 1)
 

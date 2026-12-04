@@ -117,6 +117,9 @@ class Transaction(CommonColumns, Base):
             "occurred_on",
         ),
         Index("ix_transactions_user_event", "user_id", "event_id"),
+        # Parent key for the owner-scoped FK from pay_periods (LS-27). An index, not a
+        # table constraint, so SQLite can add it without rebuilding transactions.
+        Index("uq_transactions_owner_id", "user_id", "id", unique=True),
     )
 
 
@@ -273,6 +276,87 @@ class Shift(CommonColumns, Base):
         CheckConstraint("length(note) <= 500", name="note_length"),
         Index("ix_shifts_user_start_at", "user_id", "start_at"),
         Index("ix_shifts_user_employer_work_date", "user_id", "employer_id", "work_date"),
+    )
+
+
+class PayPeriod(CommonColumns, Base):
+    """A confirmed pay period (LS-27): the estimate snapshot and the one income it produced.
+
+    Unconfirmed periods are never stored; they are computed from shifts. Unconfirming or
+    deleting the income removes this row (Q-05), so transaction_id is set in practice.
+    """
+
+    __tablename__ = "pay_periods"
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"))
+    employer_id: Mapped[str] = mapped_column(String(36))
+    period_start: Mapped[date] = mapped_column(Date)
+    period_end: Mapped[date] = mapped_column(Date)  # inclusive
+    scheduled_pay_date: Mapped[date] = mapped_column(Date)
+    transaction_id: Mapped[str | None] = mapped_column(String(36))
+    estimated_wage_yen: Mapped[int] = mapped_column(BigInteger)
+    estimated_commute_yen: Mapped[int] = mapped_column(BigInteger)
+    shift_count: Mapped[int] = mapped_column(Integer)
+    worked_minutes: Mapped[int] = mapped_column(Integer)
+    night_minutes: Mapped[int] = mapped_column(Integer)
+    gross_yen: Mapped[int | None] = mapped_column(BigInteger)
+    commute_allowance_yen: Mapped[int | None] = mapped_column(BigInteger)
+    note: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    __table_args__ = (
+        *common_checks(),
+        UniqueConstraint("user_id", "id", name="uq_pay_periods_owner_id"),
+        UniqueConstraint("user_id", "employer_id", "period_start"),
+        UniqueConstraint("transaction_id", name="uq_pay_periods_transaction_id"),
+        ForeignKeyConstraint(
+            ["user_id", "employer_id"], ["employers.user_id", "employers.id"], ondelete="RESTRICT"
+        ),
+        ForeignKeyConstraint(
+            ["user_id", "transaction_id"],
+            ["transactions.user_id", "transactions.id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "period_end >= period_start AND scheduled_pay_date > period_start",
+            name="period",
+        ),
+        CheckConstraint(
+            "estimated_wage_yen BETWEEN 0 AND 999999999"
+            " AND estimated_commute_yen BETWEEN 0 AND 999999999"
+            " AND (gross_yen IS NULL OR gross_yen BETWEEN 0 AND 999999999)"
+            " AND (commute_allowance_yen IS NULL"
+            " OR commute_allowance_yen BETWEEN 0 AND 999999999)",
+            name="amount_range",
+        ),
+        CheckConstraint(
+            "shift_count >= 1 AND worked_minutes >= 0 AND night_minutes >= 0",
+            name="counts",
+        ),
+        CheckConstraint("length(note) <= 500", name="note_length"),
+        Index("ix_pay_periods_user_pay_date", "user_id", "scheduled_pay_date"),
+    )
+
+
+class PayPeriodShift(Base):
+    """Which shifts a confirmed pay period covers (LS-27). A shift with a row here is no
+    longer estimated. UNIQUE(shift_id) keeps one shift from being confirmed twice.
+
+    A separate table rather than a shifts column, so SQLite never rebuilds shifts.
+    """
+
+    __tablename__ = "pay_period_shifts"
+    user_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    pay_period_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    shift_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    __table_args__ = (
+        UniqueConstraint("shift_id", name="uq_pay_period_shifts_shift_id"),
+        ForeignKeyConstraint(
+            ["user_id", "pay_period_id"],
+            ["pay_periods.user_id", "pay_periods.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["user_id", "shift_id"], ["shifts.user_id", "shifts.id"], ondelete="RESTRICT"
+        ),
+        Index("ix_pay_period_shifts_period", "user_id", "pay_period_id"),
     )
 
 

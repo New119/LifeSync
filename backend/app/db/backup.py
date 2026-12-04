@@ -34,7 +34,7 @@ FORMAT = 1
 TABLES = ("users", "categories", "events", "transactions", "budgets")
 # Tables added by later migrations. Counted only when present, so the summaries (and
 # manifests) of backups taken at older revisions stay unchanged and still verify.
-LATER_TABLES = ("employers", "shifts", "shift_breaks")
+LATER_TABLES = ("employers", "shifts", "shift_breaks", "pay_periods", "pay_period_shifts")
 NAME = re.compile(r"^lifesync-(\d{8}-\d{6})(?:-(\d+))?\.db$")
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
 

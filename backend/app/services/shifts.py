@@ -7,11 +7,11 @@ from zoneinfo import ZoneInfo
 
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.errors import ApiError
-from app.models import Employer, Shift, ShiftBreak, User
+from app.models import Employer, PayPeriodShift, Shift, ShiftBreak, User
 from app.schemas.employers import time_to_minutes
 from app.schemas.shifts import (
     BreakInput,
@@ -101,6 +101,24 @@ def load_breaks(session: Session, user: User, ids: Iterable[str]) -> dict[str, l
     return found
 
 
+def confirmed_periods(session: Session, user: User, ids: Iterable[str]) -> dict[str, str]:
+    """shift id -> confirmed pay period id, for the given shifts that are confirmed."""
+    ids = list(ids)
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(PayPeriodShift.shift_id, PayPeriodShift.pay_period_id).where(
+            PayPeriodShift.user_id == user.id, PayPeriodShift.shift_id.in_(ids)
+        )
+    )
+    return {shift_id: period_id for shift_id, period_id in rows}
+
+
+def unconfirmed() -> Any:
+    """SQL condition: the shift is not covered by a confirmed pay period (LS-27)."""
+    return ~exists(select(PayPeriodShift.shift_id).where(PayPeriodShift.shift_id == Shift.id))
+
+
 def as_input(shift: Shift, breaks: Sequence[ShiftBreak]) -> ShiftInput:
     return ShiftInput(
         id=shift.id,
@@ -145,6 +163,7 @@ def estimates(session: Session, user: User, shifts: Sequence[Shift]) -> dict[str
 def responses(session: Session, user: User, shifts: Sequence[Shift]) -> list[ShiftResponse]:
     breaks = load_breaks(session, user, (s.id for s in shifts))
     estimated = estimates(session, user, shifts)
+    confirmed = confirmed_periods(session, user, (s.id for s in shifts))
     return [
         ShiftResponse(
             id=s.id,
@@ -159,6 +178,7 @@ def responses(session: Session, user: User, shifts: Sequence[Shift]) -> list[Shi
             is_holiday=s.is_holiday,
             note=s.note,
             estimate=estimated[s.id],
+            pay_period_id=confirmed.get(s.id),
             created_at=s.created_at,
             updated_at=s.updated_at,
             version=s.version,
@@ -366,7 +386,20 @@ def patch_shift(session: Session, user: User, identifier: str, body: ShiftPatch)
 
 
 def delete_shift(session: Session, user: User, identifier: str, expected_version: int) -> None:
+    # A confirmed shift may be deleted; its pay period keeps the snapshot (design 3.3).
     try:
+        current = select(Shift.id).where(
+            Shift.id == identifier,
+            Shift.user_id == user.id,
+            Shift.version == expected_version,
+        )
+        session.execute(
+            delete(PayPeriodShift).where(
+                PayPeriodShift.user_id == user.id,
+                PayPeriodShift.shift_id == identifier,
+                PayPeriodShift.shift_id.in_(current),
+            )
+        )
         session.execute(
             delete(ShiftBreak).where(
                 ShiftBreak.user_id == user.id,
@@ -509,8 +542,8 @@ def finish_batch(
 
 
 def apply_wage(session: Session, user: User, employer_id: str, wage: int, from_date: date) -> None:
-    """Give the employer's new wage to its shifts from from_date on (design 5.7).
-    Confirmed shifts do not exist until LS-27, which must exclude them here."""
+    """Give the employer's new wage to its unconfirmed shifts from from_date on (design
+    5.7). Confirmed shifts keep the wage their pay period was confirmed with."""
     session.execute(
         update(Shift)
         .where(
@@ -518,6 +551,7 @@ def apply_wage(session: Session, user: User, employer_id: str, wage: int, from_d
             Shift.employer_id == employer_id,
             Shift.work_date >= from_date,
             Shift.hourly_wage_yen != wage,
+            unconfirmed(),
         )
         .values(hourly_wage_yen=wage, version=Shift.version + 1, updated_at=datetime.now(UTC))
     )

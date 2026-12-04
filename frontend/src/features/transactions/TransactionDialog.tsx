@@ -21,6 +21,7 @@ import {
   yen,
 } from './transactionState'
 import { TransactionForm } from './TransactionForm'
+import { cardBookingLabel } from '../cards/billing'
 const monthDay = (date: string) =>
   `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日`
 function payPeriodLabel(period: LinkedPayPeriod) {
@@ -207,6 +208,12 @@ export function TransactionDialog({
                 {categories.data.find((c) => c.id === row.category_id)?.name}・
                 {paymentLabels[row.payment_method]}
               </p>
+              {row.card && (
+                <p className="card-booking">
+                  {cardBookingLabel(row.card)}
+                  （{Number(row.booked_on.slice(5, 7))}月の支出として計上）
+                </p>
+              )}
               {row.pay_period && (
                 <p className="pay-period-link">
                   {payPeriodLabel(row.pay_period)}

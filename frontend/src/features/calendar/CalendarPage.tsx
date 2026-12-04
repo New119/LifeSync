@@ -31,6 +31,12 @@ import { SHIFT_PREFIX, toCalendarEvent, toShiftEvent } from './eventAdapter'
 import { useSearchParams } from 'react-router'
 import { useCalendarShifts } from './useCalendarShifts'
 import { paydayAria, paydayLabel, paydaysOn, usePaydays } from './usePaydays'
+import {
+  useCardWithdrawals,
+  withdrawalAria,
+  withdrawalLabel,
+  withdrawalsOn,
+} from './useCardWithdrawals'
 import { ShiftDialog, type ShiftSession } from '../work/ShiftDialog'
 import { workError } from '../work/workApi'
 import { colorOf, shiftTimeLabel, warningText } from '../work/workFormat'
@@ -93,6 +99,8 @@ export function CalendarPage() {
   const shiftData = useCalendarShifts(range, true, revision)
   // Payday markers follow the shift toggle; failures only omit them.
   const paydays = usePaydays(range, shiftsShown, revision)
+  // Card withdrawals (LS-15) are markers only, never part of the day money.
+  const withdrawals = useCardWithdrawals(range, revision)
   const activeEmployers = shiftData.employers.filter((e) => !e.is_archived)
   const visibleShifts = useMemo(
     () => (shiftsShown ? shiftData.shifts : []),
@@ -350,7 +358,8 @@ export function CalendarPage() {
                     eventOverlapsDate(event, value),
                   ).length,
                   shiftCount = shiftsOn(value).length,
-                  dayPaydays = paydaysOn(paydays, value)
+                  dayPaydays = paydaysOn(paydays, value),
+                  dayWithdrawals = withdrawalsOn(withdrawals, value)
                 return (
                   <button
                     type="button"
@@ -358,7 +367,7 @@ export function CalendarPage() {
                     aria-label={
                       allDayRow
                         ? `${value}の終日予定を追加`
-                        : `${value}を選択${current.status === 'success' ? `、予定${count}件` : ''}${shiftCount ? `、シフト${shiftCount}件` : ''}${paydayAria(dayPaydays)}${dayMoneyLabel(money.status, money.data, value)}`
+                        : `${value}を選択${current.status === 'success' ? `、予定${count}件` : ''}${shiftCount ? `、シフト${shiftCount}件` : ''}${paydayAria(dayPaydays)}${withdrawalAria(dayWithdrawals)}${dayMoneyLabel(money.status, money.data, value)}`
                     }
                     aria-pressed={value === date}
                     onClick={(e) => {
@@ -381,6 +390,11 @@ export function CalendarPage() {
                         aria-hidden="true"
                       >
                         給
+                      </span>
+                    )}
+                    {!allDayRow && dayWithdrawals.length > 0 && (
+                      <span className="calendar-withdrawal" aria-hidden="true">
+                        💳
                       </span>
                     )}
                     <DayMoneyBadge
@@ -503,6 +517,20 @@ export function CalendarPage() {
                   /）$/,
                   payday.confirmed ? '）' : '・未確定）',
                 )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {withdrawalsOn(withdrawals, date).length > 0 && (
+          <ul className="selected-withdrawals" aria-label="この日のカード引き落とし">
+            {withdrawalsOn(withdrawals, date).map((w) => (
+              <li key={w.id}>
+                {withdrawalLabel(w)}
+                <span className="muted">
+                  {w.confirmed ? '（確定額）' : '（記録した利用の合計）'}
+                  {w.paid ? '・支払済み' : ''}
+                  。利用は購入日の金額に表示済みのため、日の合計には含めません。
+                </span>
               </li>
             ))}
           </ul>

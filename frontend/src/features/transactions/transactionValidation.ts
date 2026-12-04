@@ -16,7 +16,13 @@ export interface TransactionValues {
   payment_method: PaymentMethod
   event_id: string
   note: string
+  // LS-15: '' = no card (booked on the purchase date).
+  card_id: string
+  // '' = let the server decide (auto on create; keep or re-decide on edit).
+  billing_month: string
 }
+export const usesCard = (values: Pick<TransactionValues, 'kind' | 'payment_method'>) =>
+  values.kind === 'expense' && values.payment_method === 'credit_card'
 export function initialTransaction(
   row?: TransactionResponse,
   kind: TransactionKind = 'expense',
@@ -30,6 +36,8 @@ export function initialTransaction(
     payment_method: row?.payment_method ?? 'cash',
     event_id: row?.event_id ?? eventId,
     note: row?.note ?? '',
+    card_id: row?.card?.card_id ?? '',
+    billing_month: '',
   }
 }
 export function parseAmount(value: unknown): number | null {
@@ -64,6 +72,15 @@ export function validateTransaction(
     (!isUuid(values.event_id) || values.kind !== 'expense')
   )
     errors.event_id = '予定を紐付けられるのは支出だけです。'
+  if (usesCard(values) && values.card_id && !isUuid(values.card_id))
+    errors.card_id = 'カードを選択し直してください。'
+  if (
+    usesCard(values) &&
+    values.card_id &&
+    values.billing_month &&
+    values.billing_month < values.occurred_on.slice(0, 7)
+  )
+    errors.billing_month = '引き落とし月は購入した月以降にしてください。'
   if ([...values.note].length > 500)
     errors.note = 'メモは500文字以内で入力してください。'
   return errors
@@ -79,6 +96,14 @@ export function transactionInput(values: TransactionValues): TransactionCreate {
     payment_method: values.payment_method,
     event_id: values.event_id || null,
     note: values.note,
+    ...(usesCard(values) && values.card_id
+      ? {
+          card_id: values.card_id,
+          ...(values.billing_month
+            ? { billing_month: values.billing_month }
+            : {}),
+        }
+      : {}),
   }
 }
 export function transactionPatch(
@@ -100,5 +125,11 @@ export function transactionPatch(
       Object.assign(patch, { [key]: input[key] })
   if (values.kind === 'income' && original.kind !== 'income')
     patch.event_id = null
+  // Card: omit to keep. Leaving card payment detaches it on the server, so
+  // card_id is only sent while the row is still a card expense.
+  const card = usesCard(values) ? values.card_id || null : undefined
+  if (card !== undefined && card !== (original.card?.card_id ?? null))
+    patch.card_id = card
+  if (card && values.billing_month) patch.billing_month = values.billing_month
   return patch
 }

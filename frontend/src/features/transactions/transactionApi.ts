@@ -2,6 +2,7 @@ import { apiFetch } from '../../lib/auth'
 import { DateTime } from 'luxon'
 import { isDate } from '../../lib/url-state'
 import type { Category } from '../../types/categories'
+import { checkedTransactionCard } from '../cards/cardsApi'
 import type {
   LinkedPayPeriod,
   TransactionCreate,
@@ -102,10 +103,28 @@ function checkedTransaction(v: unknown): TransactionResponse {
     !integer(v.version) ||
     v.version < 1 ||
     !instant(v.created_at) ||
-    !instant(v.updated_at)
+    !instant(v.updated_at) ||
+    typeof v.booked_on !== 'string' ||
+    !isDate(v.booked_on)
   )
     throw new TransactionApiError(0)
-  return v as unknown as TransactionResponse
+  let card
+  try {
+    card = checkedTransactionCard(v.card ?? null)
+  } catch {
+    throw new TransactionApiError(0)
+  }
+  // A card booking is an expense paid by card, withdrawn on or after purchase.
+  if (
+    card
+      ? v.kind !== 'expense' ||
+        v.payment_method !== 'credit_card' ||
+        v.booked_on !== card.withdrawal_on ||
+        card.withdrawal_on < v.occurred_on
+      : v.booked_on !== v.occurred_on
+  )
+    throw new TransactionApiError(0)
+  return { ...v, card } as unknown as TransactionResponse
 }
 export async function listCategories(
   signal?: AbortSignal,

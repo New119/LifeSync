@@ -6,6 +6,7 @@ import { NotFoundPage } from './pages/WorkspacePages'
 import { HomePage } from './features/dashboard/HomePage'
 import { BudgetPage } from './features/dashboard/BudgetPage'
 import { WorkPage } from './features/work/WorkPage'
+import { CardsPage } from './features/cards/CardsPage'
 
 export default function App() {
   return (
@@ -16,6 +17,7 @@ export default function App() {
         <Route path="work" element={<WorkPage />} />
         <Route path="transactions" element={<TransactionsPage />} />
         <Route path="budget" element={<BudgetPage />} />
+        <Route path="cards" element={<CardsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

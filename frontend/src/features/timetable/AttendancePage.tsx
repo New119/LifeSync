@@ -10,7 +10,14 @@ import type {
   AttendanceMark,
   ClassAttendance,
 } from '../../types/timetables'
-import { ATTENDANCE_LABEL, attendanceRate, rateText } from './attendance'
+import {
+  ATTENDANCE_LABEL,
+  attendanceRate,
+  overallTally,
+  rateText,
+  tally,
+  type Tally,
+} from './attendance'
 import { periodRange, schoolYearOf } from './timetableForm'
 import {
   attendanceSummary,
@@ -125,16 +132,17 @@ function Summary({
   return (
     <>
       <p className="timetable-note" role="note">
-        出席率＝（出席＋遅刻）÷
-        記録した回数。未記録の回は含めません。出欠はカレンダーで日付を選び、授業の「出席・遅刻・欠席」を押して記録します。
+        出席率＝（記録した回数 − 欠席扱い）÷
+        記録した回数。欠席扱い＝欠席＋遅刻3回で1回（授業ごとに数え、端数は切り捨て）。未記録の回は含めません。出欠はカレンダーで日付を選び、授業の「出席・遅刻・欠席」を押して記録します。
       </p>
       <section className="attendance-overall" aria-label="全体の出席率">
         <div className="attendance-head">
           <h2>全体</h2>
-          <Rate counts={data} label="全体の出席率" />
+          <Rate tally={overallTally(data.classes)} label="全体の出席率" />
         </div>
         <Bar counts={data} />
         <Counts counts={data} />
+        <Missed tally={overallTally(data.classes)} />
         <p className="muted">
           {DateTime.fromISO(data.through).toFormat('M月d日')}までの授業
         </p>
@@ -159,10 +167,11 @@ function ClassCard({ item }: { item: ClassAttendance }) {
         <h3>
           {item.name} <span className="muted">{item.term_name}</span>
         </h3>
-        <Rate counts={item} label={`${item.name}の出席率`} />
+        <Rate tally={tally(item)} label={`${item.name}の出席率`} />
       </div>
       <Bar counts={item} />
       <Counts counts={item} />
+      <Missed tally={tally(item)} />
       <ol className="attendance-dots" aria-label={`${item.name}の各回`}>
         {item.sessions.map((mark) => (
           <Dot key={`${mark.date}/${mark.first_period}`} mark={mark} />
@@ -185,14 +194,22 @@ function Dot({ mark }: { mark: AttendanceMark }) {
   )
 }
 
-function Rate({ counts, label }: { counts: AttendanceCounts; label: string }) {
-  const rate = attendanceRate(counts)
+function Missed({ tally }: { tally: Tally }) {
+  return (
+    <p className="attendance-missed">
+      欠席扱い {tally.missed}回（遅刻3回で欠席1回）
+    </p>
+  )
+}
+
+function Rate({ tally, label }: { tally: Tally; label: string }) {
+  const rate = attendanceRate(tally)
   return (
     <span
       className={`attendance-rate${rate !== null && rate < LOW_RATE ? ' is-low' : ''}`}
-      aria-label={`${label} ${rateText(counts)}`}
+      aria-label={`${label} ${rateText(tally)}`}
     >
-      {rateText(counts)}
+      {rateText(tally)}
     </span>
   )
 }

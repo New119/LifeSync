@@ -362,3 +362,8 @@
   background: white;
   border: 1px dashed #94a3b8;
 }
+.attendance-missed {
+  margin: 0;
+  font-size: 14px;
+  color: #7f1d1d;
+}

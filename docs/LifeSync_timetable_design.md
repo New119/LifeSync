@@ -57,4 +57,4 @@
 - 記録：`timetable_attendance`（`user_id`、`timetable_id`、`on_date`、`first_period`、`status` = `present`/`late`/`absent`）。UNIQUE(user_id, timetable_id, on_date, first_period)、時間割への複合FK。授業の1回は保存しないため「その日の最初の時限」で回を表す。
 - API：`PUT /api/v1/timetables/{id}/attendance`（`{date, first_period, status}`、その日にその時限から始まる授業があり、今日以前であること。違反は422、他人の時間割は404）、`DELETE …/attendance?date=&first_period=`（未記録に戻す、204、記録がなくても204）、`GET …/attendance`（4/1〜今日の授業の回を授業期間＋授業名ごとにまとめ、出席・遅刻・欠席・未記録の回数と各回、全体の合計）。`/timetable-sessions` の各回に `attendance`（未記録は null）。
 - 画面：カレンダーの選択日の授業に「出席・遅刻・欠席」ボタン（今日まで、押し直しで取り消し、スマホでも押しやすい高さ44px）。授業のブロックは青・黄・赤になり、「授業」ラベルが「出席」などの文字に変わる（色だけに頼らない）。`/attendance` で全体と授業ごとの出席率・帯グラフ・回数・各回の色マス。
-- 出席率＝（出席＋遅刻）÷ 記録した回数（未記録を除く）。記録がなければ「—」。
+- 出席率＝（記録した回数 − 欠席扱い）÷ 記録した回数（未記録を除く）。欠席扱い＝欠席＋⌊遅刻÷3⌋（遅刻3回で欠席1回、ユーザー指定）を授業ごとに数え、全体は授業ごとの合計。記録がなければ「—」。計算は画面側（APIは回数を返す）。

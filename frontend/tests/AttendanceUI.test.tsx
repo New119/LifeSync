@@ -2,7 +2,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, expect, it, vi } from 'vitest'
 import App from '../src/App'
-import { attendanceRate, rateText } from '../src/features/timetable/attendance'
+import {
+  attendanceRate,
+  overallTally,
+  rateText,
+  tally,
+} from '../src/features/timetable/attendance'
 import { DEFAULT_PERIODS } from '../src/features/timetable/timetableForm'
 import type { AttendanceSummary, Timetable } from '../src/types/timetables'
 
@@ -47,23 +52,23 @@ const summary: AttendanceSummary = {
   timetable_id: ID,
   school_year: 2026,
   through: '2026-11-14',
-  present: 3,
-  late: 1,
+  present: 2,
+  late: 3,
   absent: 2,
   unrecorded: 1,
   classes: [
     {
       term_name: '後期',
       name: '実験',
-      present: 3,
-      late: 1,
+      present: 2,
+      late: 3,
       absent: 0,
       unrecorded: 1,
       sessions: [
         { date: '2026-10-01', first_period: 1, status: 'present' },
         { date: '2026-10-08', first_period: 1, status: 'late' },
-        { date: '2026-10-15', first_period: 1, status: 'present' },
-        { date: '2026-10-22', first_period: 1, status: 'present' },
+        { date: '2026-10-15', first_period: 1, status: 'late' },
+        { date: '2026-10-22', first_period: 1, status: 'late' },
         { date: '2026-10-29', first_period: 1, status: null },
       ],
     },
@@ -152,14 +157,24 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
-it('出席率は（出席＋遅刻）÷記録した回数で、未記録は含めない', () => {
+it('遅刻3回で欠席1回として出席率を計算し、未記録は含めない', () => {
+  // 出席4・遅刻5・欠席1 → 欠席扱い 1 + 1 = 2、記録10回 → 80%
+  expect(tally({ present: 4, late: 5, absent: 1, unrecorded: 7 })).toEqual({
+    recorded: 10,
+    missed: 2,
+  })
   expect(
-    attendanceRate({ present: 3, late: 1, absent: 1, unrecorded: 5 }),
+    attendanceRate(tally({ present: 4, late: 5, absent: 1, unrecorded: 7 })),
   ).toBe(0.8)
-  expect(rateText({ present: 0, late: 0, absent: 0, unrecorded: 3 })).toBe('—')
-  expect(rateText({ present: 2, late: 0, absent: 1, unrecorded: 0 })).toBe(
-    '67%',
-  )
+  expect(
+    rateText(tally({ present: 0, late: 0, absent: 0, unrecorded: 3 })),
+  ).toBe('—')
+  expect(
+    rateText(tally({ present: 2, late: 0, absent: 1, unrecorded: 0 })),
+  ).toBe('67%')
+  // Lates count within each class: 2 + 2 in two classes make no absence.
+  const late2 = { present: 0, late: 2, absent: 0, unrecorded: 0 }
+  expect(overallTally([late2, late2])).toEqual({ recorded: 4, missed: 0 })
 })
 
 it('カレンダーの授業に出席・遅刻・欠席を記録し、もう一度押すと取り消す', async () => {
@@ -219,8 +234,15 @@ it('出欠を保存できなければ元に戻して理由を示す', async () =
 it('出席率の画面で全体と授業ごとの出席率・各回を表示する', async () => {
   mockApi()
   mount('/attendance')
-  expect(await screen.findByLabelText('全体の出席率 67%')).toBeInTheDocument()
-  expect(screen.getByLabelText('実験の出席率 100%')).toBeInTheDocument()
+  // 実験: 遅刻3回 = 欠席扱い1 → 4/5. 全体: 欠席扱い 1 + 2 = 3 of 7 → 57%.
+  expect(await screen.findByLabelText('全体の出席率 57%')).toBeInTheDocument()
+  expect(screen.getByLabelText('実験の出席率 80%')).toBeInTheDocument()
+  expect(
+    screen.getByRole('region', { name: '実験の出席率' }),
+  ).toHaveTextContent('欠席扱い 1回（遅刻3回で欠席1回）')
+  expect(
+    screen.getByRole('region', { name: '全体の出席率' }),
+  ).toHaveTextContent('欠席扱い 3回')
   const english = screen.getByLabelText('英語の出席率 0%')
   expect(english).toHaveClass('is-low')
   expect(screen.getByLabelText('10/29 1限 未記録')).toBeInTheDocument()

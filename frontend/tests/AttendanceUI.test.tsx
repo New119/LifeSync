@@ -55,6 +55,7 @@ const summary: AttendanceSummary = {
   present: 2,
   late: 3,
   absent: 2,
+  excused: 1,
   unrecorded: 1,
   classes: [
     {
@@ -63,6 +64,7 @@ const summary: AttendanceSummary = {
       present: 2,
       late: 3,
       absent: 0,
+      excused: 0,
       unrecorded: 1,
       sessions: [
         { date: '2026-10-01', first_period: 1, status: 'present' },
@@ -78,10 +80,12 @@ const summary: AttendanceSummary = {
       present: 0,
       late: 0,
       absent: 2,
+      excused: 1,
       unrecorded: 0,
       sessions: [
         { date: '2026-10-05', first_period: 2, status: 'absent' },
         { date: '2026-10-12', first_period: 2, status: 'absent' },
+        { date: '2026-10-19', first_period: 2, status: 'excused' },
       ],
     },
   ],
@@ -159,21 +163,35 @@ beforeEach(() => {
 
 it('遅刻3回で欠席1回として出席率を計算し、未記録は含めない', () => {
   // 出席4・遅刻5・欠席1 → 欠席扱い 1 + 1 = 2、記録10回 → 80%
-  expect(tally({ present: 4, late: 5, absent: 1, unrecorded: 7 })).toEqual({
+  expect(
+    tally({ present: 4, late: 5, absent: 1, excused: 0, unrecorded: 7 }),
+  ).toEqual({
     recorded: 10,
     missed: 2,
   })
   expect(
-    attendanceRate(tally({ present: 4, late: 5, absent: 1, unrecorded: 7 })),
+    attendanceRate(
+      tally({ present: 4, late: 5, absent: 1, excused: 0, unrecorded: 7 }),
+    ),
   ).toBe(0.8)
   expect(
-    rateText(tally({ present: 0, late: 0, absent: 0, unrecorded: 3 })),
+    rateText(
+      tally({ present: 0, late: 0, absent: 0, excused: 0, unrecorded: 3 }),
+    ),
   ).toBe('—')
   expect(
-    rateText(tally({ present: 2, late: 0, absent: 1, unrecorded: 0 })),
+    rateText(
+      tally({ present: 2, late: 0, absent: 1, excused: 0, unrecorded: 0 }),
+    ),
+  ).toBe('67%')
+  // 公欠 is left out of the count: 出席2・欠席1・公欠3 → 2/3.
+  expect(
+    rateText(
+      tally({ present: 2, late: 0, absent: 1, excused: 3, unrecorded: 0 }),
+    ),
   ).toBe('67%')
   // Lates count within each class: 2 + 2 in two classes make no absence.
-  const late2 = { present: 0, late: 2, absent: 0, unrecorded: 0 }
+  const late2 = { present: 0, late: 2, absent: 0, excused: 0, unrecorded: 0 }
   expect(overallTally([late2, late2])).toEqual({ recorded: 4, missed: 0 })
 })
 
@@ -197,6 +215,17 @@ it('カレンダーの授業に出席・遅刻・欠席を記録し、もう一�
   await waitFor(() => expect(late).toHaveAttribute('aria-pressed', 'false'))
   const removed = fetcher.mock.calls.find(([, i]) => i?.method === 'DELETE')!
   expect(removed[0]).toContain(`date=${DAY}&first_period=1`)
+})
+
+it('公欠を記録できる', async () => {
+  const fetcher = mockApi()
+  mount(`/calendar?date=${DAY}&view=month`)
+  const excused = await screen.findByRole('button', { name: '公欠' })
+  fireEvent.click(excused)
+  await waitFor(() => expect(excused).toHaveAttribute('aria-pressed', 'true'))
+  const put = fetcher.mock.calls.find(([, i]) => i?.method === 'PUT')!
+  expect(JSON.parse(put[1]!.body as string).status).toBe('excused')
+  expect(screen.getByRole('link', { name: /公欠.*実験/ })).toBeInTheDocument()
 })
 
 it('記録済みの授業は色の名前（欠席）を表示する', async () => {
@@ -247,5 +276,10 @@ it('出席率の画面で全体と授業ごとの出席率・各回を表示す�
   expect(english).toHaveClass('is-low')
   expect(screen.getByLabelText('10/29 1限 未記録')).toBeInTheDocument()
   expect(screen.getByLabelText('10/5 2限 欠席')).toBeInTheDocument()
+  expect(screen.getByLabelText('10/19 2限 公欠')).toBeInTheDocument()
+  // 英語's 公欠 does not change its rate (2 absences of 2 recorded).
+  expect(
+    screen.getByRole('region', { name: '英語の出席率' }),
+  ).toHaveTextContent('公欠 1回')
   expect(screen.getAllByText('欠席 2回')).toHaveLength(2)
 })

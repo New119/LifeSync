@@ -751,7 +751,7 @@ class TimetableClass(Base):
 
 
 class TimetableAttendance(Base):
-    """出席・遅刻・欠席 recorded for one class session. A session is never stored, so the
+    """出席・遅刻・欠席・公欠 recorded for one class session. A session is never stored, so the
     record is keyed by the slot it happened in: its timetable, date and first period. The
     slot survives saving the timetable (which replaces every class row); a record whose slot
     no longer holds a class is kept but not shown. Deleted with its timetable."""
@@ -773,5 +773,5 @@ class TimetableAttendance(Base):
         ),
         CheckConstraint("length(id) = 36", name="id_length"),
         CheckConstraint("first_period BETWEEN 1 AND 12", name="period_range"),
-        CheckConstraint("status IN ('present', 'late', 'absent')", name="status"),
+        CheckConstraint("status IN ('present', 'late', 'absent', 'excused')", name="status"),
     )

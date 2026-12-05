@@ -23,8 +23,8 @@ Room = Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)]
 SchoolYear = Annotated[int, Field(ge=2000, le=2100)]
 PeriodNumber = Annotated[int, Field(ge=1, le=MAX_PERIODS)]
 Weekday = Annotated[int, Field(ge=1, le=7)]  # ISO: 1 = Monday … 7 = Sunday
-# 出席・遅刻・欠席 (shown blue, yellow and red).
-AttendanceStatus = Literal["present", "late", "absent"]
+# 出席・遅刻・欠席・公欠 (shown blue, yellow, red and pink).
+AttendanceStatus = Literal["present", "late", "absent", "excused"]
 
 
 def year_bounds(school_year: int) -> tuple[date, date]:
@@ -254,6 +254,7 @@ class ClassAttendance(BaseModel):
     present: int
     late: int
     absent: int
+    excused: int
     unrecorded: int
     sessions: list[AttendanceMark]
 
@@ -266,5 +267,6 @@ class AttendanceSummary(BaseModel):
     present: int
     late: int
     absent: int
+    excused: int
     unrecorded: int
     classes: list[ClassAttendance]

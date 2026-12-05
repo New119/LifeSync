@@ -4,16 +4,18 @@ import type {
   ClassSession,
 } from '../../types/timetables'
 
-// 出席・遅刻・欠席: blue, yellow and red everywhere, always with the word beside the colour.
+// 出席・遅刻・欠席・公欠: blue, yellow, red and pink everywhere, always with the word beside the colour.
 export const ATTENDANCE: readonly AttendanceStatus[] = [
   'present',
   'late',
   'absent',
+  'excused',
 ]
 export const ATTENDANCE_LABEL: Record<AttendanceStatus, string> = {
   present: '出席',
   late: '遅刻',
   absent: '欠席',
+  excused: '公欠',
 }
 
 export const slotKey = (
@@ -24,7 +26,7 @@ export const slotKey = (
 export const LATES_PER_ABSENCE = 3
 
 export interface Tally {
-  recorded: number // 出席 + 遅刻 + 欠席 (未記録 is left out)
+  recorded: number // 出席 + 遅刻 + 欠席 (公欠 and 未記録 are left out)
   missed: number // 欠席 + 遅刻 ÷ 3 (rounded down)
 }
 export function tally(c: AttendanceCounts): Tally {

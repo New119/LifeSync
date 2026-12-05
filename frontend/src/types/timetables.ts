@@ -90,9 +90,9 @@ export interface SessionList {
   breaks: BreakDays[]
 }
 
-// 出席・遅刻・欠席, shown blue, yellow and red. Recorded by the user for sessions held
+// 出席・遅刻・欠席・公欠, shown blue, yellow, red and pink. Recorded by the user for sessions held
 // today or earlier, keyed by timetable, date and first period.
-export type AttendanceStatus = 'present' | 'late' | 'absent'
+export type AttendanceStatus = 'present' | 'late' | 'absent' | 'excused'
 
 export interface AttendanceInput {
   date: string
@@ -104,6 +104,7 @@ export interface AttendanceCounts {
   present: number
   late: number
   absent: number
+  excused: number // 公欠: left out of the attendance rate
   unrecorded: number
 }
 

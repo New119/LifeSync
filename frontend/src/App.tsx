@@ -8,6 +8,7 @@ import { BudgetPage } from './features/dashboard/BudgetPage'
 import { WorkPage } from './features/work/WorkPage'
 import { CardsPage } from './features/cards/CardsPage'
 import { RecurringPage } from './features/recurring/RecurringPage'
+import { TimetablePage } from './features/timetable/TimetablePage'
 
 export default function App() {
   return (
@@ -20,6 +21,7 @@ export default function App() {
         <Route path="budget" element={<BudgetPage />} />
         <Route path="cards" element={<CardsPage />} />
         <Route path="recurring" element={<RecurringPage />} />
+        <Route path="timetable" element={<TimetablePage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

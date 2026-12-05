@@ -28,6 +28,8 @@ from app.api.recurring import occurrences_router as recurring_occurrences_router
 from app.api.recurring import templates_router as recurring_templates_router
 from app.api.shifts import router as shifts_router
 from app.api.summaries import router as summaries_router
+from app.api.timetables import router as timetables_router
+from app.api.timetables import sessions_router as timetable_sessions_router
 from app.api.transactions import router as transactions_router
 from app.core.clock import today_jst
 from app.core.config import ROOT, Settings
@@ -158,6 +160,8 @@ def create_app(*, auto_record: bool = False) -> FastAPI:
     app.include_router(recurring_templates_router)
     app.include_router(recurring_occurrences_router)
     app.include_router(recurring_months_router)
+    app.include_router(timetables_router)
+    app.include_router(timetable_sessions_router)
 
     @app.get("/api/v1/health", response_model=HealthResponse, tags=["health"])
     def health() -> HealthResponse:

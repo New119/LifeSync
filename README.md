@@ -513,6 +513,18 @@ uv run alembic upgrade head
 
 **既存DBの更新**：マイグレーション0007で `recurring_templates`・`recurring_occurrences` を追加します。既存データは変わりません。0007を戻すと定期と記録の対応がすべて削除されます（記録済みの取引は家計簿に残ります）。
 
+### 時間割（授業の固定予定）
+
+設計は [docs/LifeSync_timetable_design.md](docs/LifeSync_timetable_design.md)。カレンダーの「時間割の設定」（`/timetable`）で、4月〜翌年3月の年度ごとに授業期間（前期・後期など）・時限の時刻・休み（長期休暇・行事など）と、曜日×時限の表に授業を入れると、授業期間中の毎週（休みの日を除く）カレンダーに「授業」として表示します。1回ごとの授業は保存せず表示時に計算するため、設定を直すとすべての週に反映されます。お金の集計には入りません。
+
+| Method | パス | 正常応答 |
+| --- | --- | --- |
+| GET / POST | `/api/v1/timetables` | 200 一覧 / 201 登録（1年度に1つ。同じ年度は409） |
+| GET / PUT / DELETE | `/api/v1/timetables/{id}` | 200 / 200（`expected_version` で全体を置き換え） / 204 |
+| GET | `/api/v1/timetable-sessions?from=&to=` | 200 期間内の授業（`to` は含まない、最大93日）と重なる休み |
+
+**既存DBの更新**：マイグレーション0008で `timetables`・`timetable_periods`・`timetable_terms`・`timetable_breaks`・`timetable_classes` を追加します（新規テーブルのみ。戻すと時間割がすべて消えます）。
+
 ### 検査・テスト
 
 ```sh

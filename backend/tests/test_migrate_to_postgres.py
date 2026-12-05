@@ -179,6 +179,29 @@ def fill(url, owner, amount=MAX_YEN):
                 },
             )
         )
+        created(
+            c.post(
+                "/api/v1/timetables",
+                json={
+                    "school_year": 2026,
+                    "name": "2026年度",
+                    "periods": [{"number": 1, "start": "09:00", "end": "10:30"}],
+                    "terms": [
+                        {
+                            "name": "後期",
+                            "start_on": "2026-10-01",
+                            "end_on": "2027-01-31",
+                            "classes": [
+                                {"name": "英語", "weekday": 1, "first_period": 1, "last_period": 1}
+                            ],
+                        }
+                    ],
+                    "breaks": [
+                        {"name": "冬休み", "start_on": "2026-12-24", "end_on": "2027-01-07"}
+                    ],
+                },
+            )
+        )
 
 
 @pytest.fixture
@@ -292,6 +315,8 @@ def test_apis_read_the_same_after_migration(source, target, monkeypatch):
         "/api/v1/card-statements?month=2026-12",
         "/api/v1/recurring/month?month=2026-11",
         "/api/v1/shifts?from=2026-10-01&to=2026-11-01",
+        "/api/v1/timetables",
+        "/api/v1/timetable-sessions?from=2026-12-14&to=2027-01-18",
     ]
     for owner in (OWNER, OTHER):
         with client_for(f"sqlite:///{source}", owner) as a, client_for(target, owner) as b:

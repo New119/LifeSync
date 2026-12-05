@@ -30,14 +30,15 @@ const SWATCH = {
   present: '#2563eb',
   late: '#eab308',
   absent: '#dc2626',
+  excused: '#ec4899',
   unrecorded: '#cbd5e1',
 } as const
-const PARTS = ['present', 'late', 'absent', 'unrecorded'] as const
+const PARTS = ['present', 'late', 'absent', 'excused', 'unrecorded'] as const
 const PART_LABEL = { ...ATTENDANCE_LABEL, unrecorded: '未記録' }
 // Below this the rate is shown in red (many schools require about 2/3 to pass).
 const LOW_RATE = 2 / 3
 
-// 出席率: 出席・遅刻・欠席 the user recorded on the calendar, for the whole school year
+// 出席率: 出席・遅刻・欠席・公欠 the user recorded on the calendar, for the whole school year
 // and for each class, from April 1 through today.
 export function AttendancePage() {
   const revision = useDataRevision()
@@ -54,7 +55,7 @@ export function AttendancePage() {
     <div className="timetable-page">
       <PageHeader
         title="出席率"
-        description="カレンダーで記録した出席・遅刻・欠席を、全体と授業ごとにまとめます。"
+        description="カレンダーで記録した出席・遅刻・欠席・公欠を、全体と授業ごとにまとめます。"
         actions={
           <Link className="button button-secondary" to="/calendar">
             カレンダーへ
@@ -133,7 +134,7 @@ function Summary({
     <>
       <p className="timetable-note" role="note">
         出席率＝（記録した回数 − 欠席扱い）÷
-        記録した回数。欠席扱い＝欠席＋遅刻3回で1回（授業ごとに数え、端数は切り捨て）。未記録の回は含めません。出欠はカレンダーで日付を選び、授業の「出席・遅刻・欠席」を押して記録します。
+        記録した回数。欠席扱い＝欠席＋遅刻3回で1回（授業ごとに数え、端数は切り捨て）。公欠と未記録の回は記録した回数に含めません（出席率に影響しません）。出欠はカレンダーで日付を選び、授業の「出席・遅刻・欠席・公欠」を押して記録します。
       </p>
       <section className="attendance-overall" aria-label="全体の出席率">
         <div className="attendance-head">

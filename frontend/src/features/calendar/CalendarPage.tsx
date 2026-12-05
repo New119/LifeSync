@@ -128,7 +128,7 @@ export function CalendarPage() {
   const navigate = useNavigate()
   // Timetable classes (時間割): computed weekly events; a failure only omits them.
   const fetchedClasses = useTimetableSessions(range, classesShown, revision)
-  // 出席・遅刻・欠席 chosen here apply at once, over the fetched sessions.
+  // 出席・遅刻・欠席・公欠 chosen here apply at once, over the fetched sessions.
   const [marks, setMarks] = useState<Record<string, AttendanceStatus | null>>(
     {},
   )

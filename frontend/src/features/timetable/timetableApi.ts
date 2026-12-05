@@ -158,7 +158,7 @@ export async function deleteTimetable(identifier: string, version: number) {
   )
 }
 
-const STATUSES: readonly string[] = ['present', 'late', 'absent']
+const STATUSES: readonly string[] = ['present', 'late', 'absent', 'excused']
 const status = (v: unknown): v is AttendanceStatus =>
   typeof v === 'string' && STATUSES.includes(v)
 
@@ -231,7 +231,11 @@ export async function clearAttendance(
 
 const count = (v: unknown) => integer(v, 0, 100_000)
 const counts = (v: Record<string, unknown>) =>
-  count(v.present) && count(v.late) && count(v.absent) && count(v.unrecorded)
+  count(v.present) &&
+  count(v.late) &&
+  count(v.absent) &&
+  count(v.excused) &&
+  count(v.unrecorded)
 
 export async function attendanceSummary(
   timetableId: string,

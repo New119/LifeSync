@@ -21,6 +21,7 @@ test('390pxで授業の出欠を記録し、出席率の画面で全体と授業
     ['2022-04-14', '出席'],
     ['2022-04-21', '遅刻'],
     ['2022-04-28', '欠席'],
+    ['2022-05-12', '公欠'],
   ] as const) {
     await page.goto(`/calendar?date=${date}&view=day`)
     const buttons = day.getByRole('group', { name: '実験の出欠' })
@@ -39,17 +40,18 @@ test('390pxで授業の出欠を記録し、出席率の画面で全体と授業
   await expect(
     day
       .getByRole('group', { name: '実験の出欠' })
-      .getByRole('button', { name: '欠席' }),
+      .getByRole('button', { name: '公欠' }),
   ).toHaveAttribute('aria-pressed', 'true')
 
   await page.getByRole('link', { name: '出席率を見る' }).click()
   await expect(page).toHaveURL(/\/attendance/)
   await page.goto('/attendance?year=2022')
-  // 実験: 出席1・遅刻1・欠席1 → 2/3. 英語 has nothing recorded.
+  // 実験: 出席1・遅刻1・欠席1 → 2/3; the 公欠 is left out. 英語 has nothing recorded.
   await expect(page.getByLabel('実験の出席率 67%')).toBeVisible()
   await expect(page.getByLabel('英語の出席率 —')).toBeVisible()
   await expect(page.getByLabel('全体の出席率 67%')).toBeVisible()
   await expect(page.getByLabel('4/28 1限 欠席')).toBeVisible()
+  await expect(page.getByLabel('5/12 1限 公欠')).toBeVisible()
 
   await page.goto('/timetable?year=2022')
   await page.getByRole('button', { name: 'この年度の時間割を削除' }).click()

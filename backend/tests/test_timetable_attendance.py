@@ -4,16 +4,21 @@ import copy
 from datetime import UTC, datetime
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from app.core import clock
+from app.db.seed import initialize
 from app.models import TimetableAttendance
 from tests.test_timetables import (  # noqa: F401  (api is a fixture)
     BODY,
+    OWNER,
+    PEER,
     URL,
     api,
     created,
     error,
+    make_app,
     other_client,
     remove,
     sessions,
@@ -93,20 +98,18 @@ def test_summary_per_class_and_overall(api):  # noqa: F811
         ("2026-04-23", 1, "absent"),
         ("2026-04-08", 2, "present"),
         ("2026-04-15", 2, "present"),
+        ("2026-04-22", 2, "excused"),  # 公欠
     ):
         assert mark(client, row["id"], day, period, status).status_code == 200
     data = summary(client, row["id"])
     assert data["through"] == "2026-05-01" and data["school_year"] == 2026
-    assert (data["present"], data["late"], data["absent"], data["unrecorded"]) == (3, 1, 1, 1)
+    totals = [data[k] for k in ("present", "late", "absent", "excused", "unrecorded")]
+    assert totals == [3, 1, 1, 1, 0]
     by_name = {c["name"]: c for c in data["classes"]}
     assert set(by_name) == {"実験", "線形代数"}  # 後期 has not started
     jikken = by_name["実験"]
-    assert (jikken["present"], jikken["late"], jikken["absent"], jikken["unrecorded"]) == (
-        1,
-        1,
-        1,
-        0,
-    )
+    counts = [jikken[k] for k in ("present", "late", "absent", "excused", "unrecorded")]
+    assert counts == [1, 1, 1, 0, 0]
     assert [(s["date"], s["status"]) for s in jikken["sessions"]] == [
         ("2026-04-09", "present"),
         ("2026-04-16", "late"),
@@ -114,7 +117,8 @@ def test_summary_per_class_and_overall(api):  # noqa: F811
     ]
     senkei = by_name["線形代数"]
     assert senkei["term_name"] == "前期"
-    assert [s["status"] for s in senkei["sessions"]] == ["present", "present", None]
+    assert [s["status"] for s in senkei["sessions"]] == ["present", "present", "excused"]
+    assert senkei["excused"] == 1 and senkei["unrecorded"] == 0
 
 
 def test_only_held_sessions_up_to_today_can_be_recorded(api):  # noqa: F811
@@ -178,3 +182,41 @@ def test_summary_before_the_school_year_starts_is_empty(api, monkeypatch):  # no
     monkeypatch.setattr(clock, "now_utc", lambda: datetime(2026, 3, 20, tzinfo=UTC))
     data = summary(client, row["id"])
     assert data["classes"] == [] and data["unrecorded"] == 0
+
+
+def test_migration_0011_keeps_records_and_guards_downgrade(tmp_path):
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+
+    from app.db.session import create_db_engine
+    from tests.dbutil import database_url
+
+    url = database_url(tmp_path, "attendance-migration.db")
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    config.attributes["database_url"] = url
+    command.upgrade(config, "head")
+    engine = create_db_engine(url)
+    try:
+        with TestClient(make_app(url), base_url="http://127.0.0.1", client=PEER) as client:
+            initialize(engine, OWNER)
+            row = created(client)
+            assert mark(client, row["id"], "2026-04-09", 1, "late").status_code == 200
+            assert mark(client, row["id"], "2026-04-08", 2, "excused").status_code == 200
+        engine.dispose()
+        with pytest.raises(RuntimeError, match="公欠"):
+            command.downgrade(config, "0010")
+        with engine.begin() as c:
+            c.execute(text("DELETE FROM timetable_attendance WHERE status = 'excused'"))
+        engine.dispose()
+        command.downgrade(config, "0010")
+        command.upgrade(config, "head")
+        with engine.connect() as c:
+            rows = c.execute(
+                text("SELECT on_date, first_period, status FROM timetable_attendance")
+            ).all()
+            assert [(str(d), p, st) for d, p, st in rows] == [("2026-04-09", 1, "late")]
+    finally:
+        engine.dispose()

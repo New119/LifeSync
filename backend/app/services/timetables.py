@@ -497,6 +497,7 @@ def attendance_summary(session: Session, user: User, identifier: str) -> Attenda
                     present=0,
                     late=0,
                     absent=0,
+                    excused=0,
                     unrecorded=0,
                     sessions=[],
                 ),
@@ -514,6 +515,7 @@ def attendance_summary(session: Session, user: User, identifier: str) -> Attenda
         present=sum(e.present for e in entries),
         late=sum(e.late for e in entries),
         absent=sum(e.absent for e in entries),
+        excused=sum(e.excused for e in entries),
         unrecorded=sum(e.unrecorded for e in entries),
         classes=entries,
     )

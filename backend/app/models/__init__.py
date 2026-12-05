@@ -748,3 +748,30 @@ class TimetableClass(Base):
         ),
         Index("ix_timetable_classes_user_term", "user_id", "term_id"),
     )
+
+
+class TimetableAttendance(Base):
+    """出席・遅刻・欠席 recorded for one class session. A session is never stored, so the
+    record is keyed by the slot it happened in: its timetable, date and first period. The
+    slot survives saving the timetable (which replaces every class row); a record whose slot
+    no longer holds a class is kept but not shown. Deleted with its timetable."""
+
+    __tablename__ = "timetable_attendance"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36))
+    timetable_id: Mapped[str] = mapped_column(String(36))
+    on_date: Mapped[date] = mapped_column(Date)
+    first_period: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(7))
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    __table_args__ = (
+        UniqueConstraint("user_id", "timetable_id", "on_date", "first_period"),
+        ForeignKeyConstraint(
+            ["user_id", "timetable_id"],
+            ["timetables.user_id", "timetables.id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("length(id) = 36", name="id_length"),
+        CheckConstraint("first_period BETWEEN 1 AND 12", name="period_range"),
+        CheckConstraint("status IN ('present', 'late', 'absent')", name="status"),
+    )

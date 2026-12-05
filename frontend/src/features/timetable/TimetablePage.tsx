@@ -65,9 +65,14 @@ export function TimetablePage() {
         title="時間割"
         description="授業を毎週の固定予定としてカレンダーに表示します。"
         actions={
-          <Link className="button button-secondary" to="/calendar">
-            カレンダーへ
-          </Link>
+          <>
+            <Link className="button button-secondary" to="/attendance">
+              出席率
+            </Link>
+            <Link className="button button-secondary" to="/calendar">
+              カレンダーへ
+            </Link>
+          </>
         }
         controls={
           list.status === 'success' && (

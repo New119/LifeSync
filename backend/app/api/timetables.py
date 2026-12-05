@@ -6,6 +6,10 @@ from fastapi import APIRouter, Header, Query, Response
 from app.api.dependencies import CurrentUser, SessionDependency
 from app.schemas.common import DeleteQuery
 from app.schemas.timetables import (
+    AttendanceInput,
+    AttendanceResponse,
+    AttendanceSlot,
+    AttendanceSummary,
     SessionList,
     SessionRange,
     TimetableCreate,
@@ -54,6 +58,34 @@ def delete_timetable(
     ],
 ) -> Response:
     timetables.delete_timetable(session, user, str(id), query.expected_version)
+    return Response(status_code=204)
+
+
+@router.get("/{id}/attendance", response_model=AttendanceSummary)
+def attendance_summary(
+    id: UUID, user: CurrentUser, session: SessionDependency
+) -> AttendanceSummary:
+    return timetables.attendance_summary(session, user, str(id))
+
+
+@router.put("/{id}/attendance", response_model=AttendanceResponse)
+def record_attendance(
+    id: UUID, body: AttendanceInput, user: CurrentUser, session: SessionDependency
+) -> AttendanceResponse:
+    return timetables.record_attendance(session, user, str(id), body)
+
+
+@router.delete("/{id}/attendance", status_code=204, response_class=Response)
+def clear_attendance(
+    id: UUID,
+    query: Annotated[AttendanceSlot, Query()],
+    user: CurrentUser,
+    session: SessionDependency,
+    content_type: Annotated[
+        str, Header(alias="Content-Type", description="application/json必須（空bodyでも）")
+    ],
+) -> Response:
+    timetables.clear_attendance(session, user, str(id), query)
     return Response(status_code=204)
 
 

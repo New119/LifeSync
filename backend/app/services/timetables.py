@@ -11,13 +11,15 @@ from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import uuid4
 
+from fastapi.exceptions import RequestValidationError
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from app.core.clock import JST
+from app.core.clock import JST, today_jst
 from app.db.base import utc_now
 from app.models import (
     Timetable,
+    TimetableAttendance,
     TimetableBreak,
     TimetableClass,
     TimetablePeriod,
@@ -26,8 +28,14 @@ from app.models import (
 )
 from app.schemas.employers import minutes_to_time, time_to_minutes
 from app.schemas.timetables import (
+    AttendanceInput,
+    AttendanceMark,
+    AttendanceResponse,
+    AttendanceSlot,
+    AttendanceSummary,
     BreakDays,
     BreakResponse,
+    ClassAttendance,
     ClassResponse,
     ClassSession,
     PeriodResponse,
@@ -43,6 +51,13 @@ from app.schemas.timetables import (
 )
 from app.services.mutations import claim_owned, classify_missing
 from app.services.ownership import get_owned, owned_select
+
+
+def validation_error(field: str) -> RequestValidationError:
+    # The path only: the message is generic and never echoes submitted values.
+    return RequestValidationError(
+        [{"loc": ("body", field), "msg": "invalid", "type": "value_error"}]
+    )
 
 
 class Children:
@@ -270,6 +285,13 @@ def delete_timetable(session: Session, user: User, identifier: str, expected_ver
     try:
         claim_owned(session, Timetable, user, identifier, expected_version)
         delete_children(session, user, identifier)
+        # Attendance outlives saving the timetable, but not deleting it.
+        session.execute(
+            delete(TimetableAttendance).where(
+                TimetableAttendance.user_id == user.id,
+                TimetableAttendance.timetable_id == identifier,
+            )
+        )
         deleted = session.scalar(
             delete(Timetable)
             .where(Timetable.id == identifier, Timetable.user_id == user.id)
@@ -293,21 +315,11 @@ def days(start: date, end: date) -> Iterable[date]:
         yield start + timedelta(days=offset)
 
 
-def list_sessions(session: Session, user: User, query: SessionRange) -> SessionList:
-    """Classes on each date of [from, to): in a term, on the class's weekday, and not in a
-    break of the same timetable. Sorted by start time, then name."""
-    last = query.end - timedelta(days=1)
-    # A school year that ends before the range or starts after it cannot contribute.
-    years = range(query.start.year - 1, last.year + 1)
-    rows = [
-        row
-        for row in session.scalars(
-            owned_select(Timetable, user).where(Timetable.school_year.in_(list(years)))
-        )
-        if year_bounds(row.school_year)[0] <= last
-        and year_bounds(row.school_year)[1] >= query.start
-    ]
-    children = load_children(session, user, [row.id for row in rows])
+def compute_sessions(
+    rows: Sequence[Timetable], children: Children, start: date, last: date
+) -> tuple[list[ClassSession], list[BreakDays]]:
+    """Classes on each date of [start, last]: in a term, on the class's weekday, and not in
+    a break of the same timetable. Sorted by start time, then name."""
     items: list[ClassSession] = []
     breaks: list[BreakDays] = []
     for row in rows:
@@ -316,13 +328,13 @@ def list_sessions(session: Session, user: User, query: SessionRange) -> SessionL
         breaks.extend(
             BreakDays(timetable_id=row.id, name=b.name, start_on=b.start_on, end_on=b.end_on)
             for b in row_breaks
-            if b.start_on <= last and b.end_on >= query.start
+            if b.start_on <= last and b.end_on >= start
         )
         for term in children.terms[row.id]:
             by_weekday: dict[int, list[TimetableClass]] = defaultdict(list)
             for item in children.classes[term.id]:
                 by_weekday[item.weekday].append(item)
-            for day in days(max(term.start_on, query.start), min(term.end_on, last) + timedelta(1)):
+            for day in days(max(term.start_on, start), min(term.end_on, last) + timedelta(1)):
                 if any(b.start_on <= day <= b.end_on for b in row_breaks):
                     continue
                 for item in by_weekday.get(day.isoweekday(), []):
@@ -345,4 +357,163 @@ def list_sessions(session: Session, user: User, query: SessionRange) -> SessionL
                     )
     items.sort(key=lambda s: (s.start_at, s.name, s.class_id))
     breaks.sort(key=lambda b: (b.start_on, b.end_on, b.name))
+    return items, breaks
+
+
+Slot = tuple[str, date, int]
+
+
+def load_attendance(
+    session: Session, user: User, ids: Sequence[str], start: date, last: date
+) -> dict[Slot, str]:
+    if not ids:
+        return {}
+    return {
+        (a.timetable_id, a.on_date, a.first_period): a.status
+        for a in session.scalars(
+            select(TimetableAttendance).where(
+                TimetableAttendance.user_id == user.id,
+                TimetableAttendance.timetable_id.in_(ids),
+                TimetableAttendance.on_date >= start,
+                TimetableAttendance.on_date <= last,
+            )
+        )
+    }
+
+
+def list_sessions(session: Session, user: User, query: SessionRange) -> SessionList:
+    """Classes on each date of [from, to), each with its attendance record."""
+    last = query.end - timedelta(days=1)
+    # A school year that ends before the range or starts after it cannot contribute.
+    years = range(query.start.year - 1, last.year + 1)
+    rows = [
+        row
+        for row in session.scalars(
+            owned_select(Timetable, user).where(Timetable.school_year.in_(list(years)))
+        )
+        if year_bounds(row.school_year)[0] <= last
+        and year_bounds(row.school_year)[1] >= query.start
+    ]
+    ids = [row.id for row in rows]
+    items, breaks = compute_sessions(rows, load_children(session, user, ids), query.start, last)
+    marks = load_attendance(session, user, ids, query.start, last)
+    for item in items:
+        item.attendance = marks.get((item.timetable_id, item.date, item.first_period))  # type: ignore[assignment]
     return SessionList(items=items, breaks=breaks)
+
+
+def session_at(session: Session, user: User, row: Timetable, day: date, first_period: int) -> bool:
+    """Whether the timetable holds a class starting in this period on this day."""
+    items, _ = compute_sessions([row], load_children(session, user, [row.id]), day, day)
+    return any(item.first_period == first_period for item in items)
+
+
+def record_attendance(
+    session: Session, user: User, identifier: str, body: AttendanceInput
+) -> AttendanceResponse:
+    """Set 出席・遅刻・欠席 for one held session (today or earlier). Recording again
+    overwrites: the latest choice wins, like flipping a switch."""
+    try:
+        row = get_owned(session, Timetable, identifier, user)
+        if body.date > today_jst():
+            raise validation_error("date")
+        if not session_at(session, user, row, body.date, body.first_period):
+            raise validation_error("first_period")
+        found = session.scalar(
+            select(TimetableAttendance).where(
+                TimetableAttendance.user_id == user.id,
+                TimetableAttendance.timetable_id == row.id,
+                TimetableAttendance.on_date == body.date,
+                TimetableAttendance.first_period == body.first_period,
+            )
+        )
+        now = utc_now()
+        if found is None:
+            found = TimetableAttendance(
+                id=str(uuid4()),
+                user_id=user.id,
+                timetable_id=row.id,
+                on_date=body.date,
+                first_period=body.first_period,
+                status=body.status,
+                updated_at=now,
+            )
+            session.add(found)
+        else:
+            found.status = body.status
+            found.updated_at = now
+        # UNIQUE(user, timetable, date, period) turns a lost insert race into 409.
+        session.flush()
+        response = AttendanceResponse(
+            timetable_id=row.id,
+            date=found.on_date,
+            first_period=found.first_period,
+            status=found.status,  # type: ignore[arg-type]
+            updated_at=found.updated_at,
+        )
+        session.commit()
+        return response
+    except Exception:
+        session.rollback()
+        raise
+
+
+def clear_attendance(session: Session, user: User, identifier: str, slot: AttendanceSlot) -> None:
+    """Back to 未記録. Clearing a slot without a record is not an error."""
+    try:
+        row = get_owned(session, Timetable, identifier, user)
+        session.execute(
+            delete(TimetableAttendance).where(
+                TimetableAttendance.user_id == user.id,
+                TimetableAttendance.timetable_id == row.id,
+                TimetableAttendance.on_date == slot.date,
+                TimetableAttendance.first_period == slot.first_period,
+            )
+        )
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+
+
+def attendance_summary(session: Session, user: User, identifier: str) -> AttendanceSummary:
+    """Each class's sessions from the start of the school year through today (JST), with
+    their records. Records whose slot no longer holds a class (the timetable was edited)
+    are left out."""
+    row = get_owned(session, Timetable, identifier, user)
+    first, last = year_bounds(row.school_year)
+    through = min(today_jst(), last)
+    classes: dict[tuple[str, str], ClassAttendance] = {}
+    if through >= first:
+        items, _ = compute_sessions([row], load_children(session, user, [row.id]), first, through)
+        marks = load_attendance(session, user, [row.id], first, through)
+        for item in items:
+            status = marks.get((row.id, item.date, item.first_period))
+            entry = classes.setdefault(
+                (item.term_name, item.name),
+                ClassAttendance(
+                    term_name=item.term_name,
+                    name=item.name,
+                    present=0,
+                    late=0,
+                    absent=0,
+                    unrecorded=0,
+                    sessions=[],
+                ),
+            )
+            entry.sessions.append(
+                AttendanceMark(date=item.date, first_period=item.first_period, status=status)  # type: ignore[arg-type]
+            )
+            field = status or "unrecorded"
+            setattr(entry, field, getattr(entry, field) + 1)
+    entries = list(classes.values())
+    return AttendanceSummary(
+        timetable_id=row.id,
+        school_year=row.school_year,
+        through=through,
+        present=sum(e.present for e in entries),
+        late=sum(e.late for e in entries),
+        absent=sum(e.absent for e in entries),
+        unrecorded=sum(e.unrecorded for e in entries),
+        classes=entries,
+    )

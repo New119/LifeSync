@@ -195,6 +195,14 @@ def test_details_changes_and_deletes_of_the_other_users_data_are_404(two_users):
             headers={"Content-Type": "application/json"},
         )
         assert deleted.status_code == 404, url
+        attendance = f"{url}/attendance"
+        assert bob.get(attendance).status_code == 404, attendance
+        slot = {"date": "2026-11-30", "first_period": 1}
+        assert bob.put(attendance, json=slot | {"status": "absent"}).status_code == 404
+        cleared = bob.request(
+            "DELETE", attendance, params=slot, headers={"Content-Type": "application/json"}
+        )
+        assert cleared.status_code == 404, attendance
     for identifier in ids["employers"]:
         periods = bob.get(f"/api/v1/employers/{identifier}/pay-periods", params={"year": 2026})
         assert periods.status_code == 404

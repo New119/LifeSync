@@ -50,6 +50,7 @@ LATER_TABLES = (
     "timetable_terms",
     "timetable_breaks",
     "timetable_classes",
+    "timetable_attendance",
 )
 NAME = re.compile(r"^lifesync-(\d{8}-\d{6})(?:-(\d+))?\.db$")
 ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"

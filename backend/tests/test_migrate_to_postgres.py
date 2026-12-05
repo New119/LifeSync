@@ -184,7 +184,7 @@ def fill_with(c, amount=MAX_YEN):
             },
         )
     )
-    created(
+    timetable = created(
         c.post(
             "/api/v1/timetables",
             json={
@@ -205,6 +205,11 @@ def fill_with(c, amount=MAX_YEN):
             },
         )
     )
+    attended = c.put(
+        f"/api/v1/timetables/{timetable['id']}/attendance",
+        json={"date": "2026-11-30", "first_period": 1, "status": "late"},
+    )
+    assert attended.status_code == 200, attended.text
 
 
 @pytest.fixture
@@ -322,6 +327,7 @@ def test_apis_read_the_same_after_migration(source, target, monkeypatch):
         "/api/v1/shifts?from=2026-10-01&to=2026-11-01",
         "/api/v1/timetables",
         "/api/v1/timetable-sessions?from=2026-12-14&to=2027-01-18",
+        "/api/v1/timetable-sessions?from=2026-11-23&to=2026-12-07",
     ]
     for owner in (OWNER, OTHER):
         with client_for(f"sqlite:///{source}", owner) as a, client_for(target, owner) as b:

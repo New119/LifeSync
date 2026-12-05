@@ -187,6 +187,7 @@ function mockApi(rows: Timetable[] = []) {
             last_period: 3,
             start_at: '2026-12-17T00:00:00Z',
             end_at: '2026-12-17T05:30:00Z',
+            attendance: null,
           },
         ],
         breaks: [

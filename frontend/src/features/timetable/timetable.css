@@ -181,3 +181,189 @@
 .timetable-term > .button {
   justify-self: start;
 }
+
+/* 出席・遅刻・欠席: blue, yellow and red, always with the word (never colour alone). */
+.calendar-panel .fc-event.calendar-class.is-present {
+  background: #dbeafe;
+  border-color: #60a5fa;
+}
+.calendar-panel .fc-event.calendar-class.is-late {
+  background: #fef9c3;
+  border-color: #facc15;
+}
+.calendar-panel .fc-event.calendar-class.is-absent {
+  background: #fee2e2;
+  border-color: #f87171;
+}
+.calendar-panel .fc-event.calendar-class.is-present .calendar-event {
+  color: #1e3a8a;
+  border-left-color: #2563eb;
+}
+.calendar-panel .fc-event.calendar-class.is-late .calendar-event {
+  color: #713f12;
+  border-left-color: #ca8a04;
+}
+.calendar-panel .fc-event.calendar-class.is-absent .calendar-event {
+  color: #7f1d1d;
+  border-left-color: #dc2626;
+}
+.selected-class-row {
+  margin-bottom: 10px;
+}
+.selected-class-row .selected-event {
+  margin-bottom: 0;
+}
+.selected-class-row.is-present .selected-class {
+  border-left-color: #2563eb;
+  background: #eff6ff;
+}
+.selected-class-row.is-late .selected-class {
+  border-left-color: #ca8a04;
+  background: #fefce8;
+}
+.selected-class-row.is-absent .selected-class {
+  border-left-color: #dc2626;
+  background: #fef2f2;
+}
+.attendance-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 6px;
+}
+.attendance-button {
+  min-height: 44px;
+  border: 2px solid currentColor;
+  border-radius: 10px;
+  background: white;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.attendance-button.is-present {
+  color: #1d4ed8;
+}
+.attendance-button.is-late {
+  color: #a16207;
+}
+.attendance-button.is-absent {
+  color: #b91c1c;
+}
+.attendance-button.is-present[aria-pressed='true'] {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: white;
+}
+.attendance-button.is-late[aria-pressed='true'] {
+  background: #eab308;
+  border-color: #eab308;
+  color: #422006;
+}
+.attendance-button.is-absent[aria-pressed='true'] {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: white;
+}
+.attendance-button[aria-pressed='true']::before {
+  content: '✓ ';
+}
+
+/* 出席率 page */
+.attendance-overall,
+.attendance-class {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: white;
+  min-width: 0;
+}
+.attendance-overall {
+  margin-bottom: 16px;
+}
+.attendance-overall p {
+  margin: 0;
+}
+.attendance-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.attendance-head h2,
+.attendance-head h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.attendance-rate {
+  font-size: 28px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.attendance-class .attendance-rate {
+  font-size: 22px;
+}
+.attendance-rate.is-low {
+  color: #b91c1c;
+}
+.attendance-bar {
+  display: flex;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: #e2e8f0;
+}
+.attendance-bar > span {
+  height: 100%;
+}
+.attendance-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.attendance-counts li::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border-radius: 3px;
+  background: var(--swatch);
+}
+.attendance-classes {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+}
+.attendance-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.attendance-dots li {
+  width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border-radius: 4px;
+  background: var(--swatch);
+  border: 1px solid rgb(0 0 0 / 8%);
+}
+.attendance-dots li.is-unrecorded {
+  background: white;
+  border: 1px dashed #94a3b8;
+}
+.attendance-missed {
+  margin: 0;
+  font-size: 14px;
+  color: #7f1d1d;
+}

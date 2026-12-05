@@ -75,6 +75,7 @@ export interface ClassSession {
   last_period: number
   start_at: string
   end_at: string
+  attendance: AttendanceStatus | null
 }
 
 export interface BreakDays {
@@ -87,4 +88,41 @@ export interface BreakDays {
 export interface SessionList {
   items: ClassSession[]
   breaks: BreakDays[]
+}
+
+// 出席・遅刻・欠席, shown blue, yellow and red. Recorded by the user for sessions held
+// today or earlier, keyed by timetable, date and first period.
+export type AttendanceStatus = 'present' | 'late' | 'absent'
+
+export interface AttendanceInput {
+  date: string
+  first_period: number
+  status: AttendanceStatus
+}
+
+export interface AttendanceCounts {
+  present: number
+  late: number
+  absent: number
+  unrecorded: number
+}
+
+export interface AttendanceMark {
+  date: string
+  first_period: number
+  status: AttendanceStatus | null
+}
+
+export interface ClassAttendance extends AttendanceCounts {
+  term_name: string
+  name: string
+  sessions: AttendanceMark[]
+}
+
+// OpenAPI AttendanceSummary: sessions from April 1 through `through` (today, JST).
+export interface AttendanceSummary extends AttendanceCounts {
+  timetable_id: string
+  school_year: number
+  through: string
+  classes: ClassAttendance[]
 }

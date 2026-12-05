@@ -43,6 +43,13 @@ import {
   useTimetableSessions,
 } from './useTimetableSessions'
 import { periodRange, schoolYearOf } from '../timetable/timetableForm'
+import { ATTENDANCE, ATTENDANCE_LABEL, slotKey } from '../timetable/attendance'
+import {
+  clearAttendance,
+  recordAttendance,
+  timetableError,
+} from '../timetable/timetableApi'
+import type { AttendanceStatus, ClassSession } from '../../types/timetables'
 import '../timetable/timetable.css'
 import { useCalendarShifts } from './useCalendarShifts'
 import { paydayAria, paydayLabel, paydaysOn, usePaydays } from './usePaydays'
@@ -120,7 +127,48 @@ export function CalendarPage() {
   const classesShown = params.get('classes') !== '0'
   const navigate = useNavigate()
   // Timetable classes (時間割): computed weekly events; a failure only omits them.
-  const classes = useTimetableSessions(range, classesShown, revision)
+  const fetchedClasses = useTimetableSessions(range, classesShown, revision)
+  // 出席・遅刻・欠席 chosen here apply at once, over the fetched sessions.
+  const [marks, setMarks] = useState<Record<string, AttendanceStatus | null>>(
+    {},
+  )
+  const [attendanceError, setAttendanceError] = useState('')
+  const classes = useMemo(
+    () => ({
+      ...fetchedClasses,
+      items: fetchedClasses.items.map((item) =>
+        slotKey(item) in marks
+          ? { ...item, attendance: marks[slotKey(item)] }
+          : item,
+      ),
+    }),
+    [fetchedClasses, marks],
+  )
+  const markAttendance = async (
+    item: ClassSession,
+    value: AttendanceStatus,
+  ) => {
+    // Pressing the chosen button again clears the record (未記録).
+    const next = item.attendance === value ? null : value
+    const key = slotKey(item)
+    const before = item.attendance
+    setAttendanceError('')
+    setMarks((m) => ({ ...m, [key]: next }))
+    try {
+      if (next)
+        await recordAttendance(
+          item.timetable_id,
+          item.date,
+          item.first_period,
+          next,
+        )
+      else
+        await clearAttendance(item.timetable_id, item.date, item.first_period)
+    } catch (error) {
+      setMarks((m) => ({ ...m, [key]: before }))
+      setAttendanceError(`出欠を保存できませんでした。${timetableError(error)}`)
+    }
+  }
   const shiftData = useCalendarShifts(range, true, revision)
   // Payday markers follow the shift toggle; failures only omit them.
   const paydays = usePaydays(range, shiftsShown, revision)
@@ -245,6 +293,9 @@ export function CalendarPage() {
             <div className="calendar-add">
               <Link className="button button-secondary" to="/timetable">
                 時間割の設定
+              </Link>
+              <Link className="button button-secondary" to="/attendance">
+                出席率
               </Link>
               <Button
                 ref={addButton}
@@ -475,7 +526,7 @@ export function CalendarPage() {
                   <button
                     className="calendar-event calendar-class-event"
                     type="button"
-                    aria-label={`授業：${info.event.title} ${info.event.extendedProps.periods as string} ${info.timeText}`}
+                    aria-label={`授業：${info.event.title} ${info.event.extendedProps.periods as string} ${info.timeText}${info.event.extendedProps.attendance ? ` ${ATTENDANCE_LABEL[info.event.extendedProps.attendance as AttendanceStatus]}` : ''}`}
                     onClick={(e) => {
                       e.stopPropagation()
                       void navigate(
@@ -483,7 +534,14 @@ export function CalendarPage() {
                       )
                     }}
                   >
-                    <span className="class-label">授業</span>
+                    <span className="class-label">
+                      {info.event.extendedProps.attendance
+                        ? ATTENDANCE_LABEL[
+                            info.event.extendedProps
+                              .attendance as AttendanceStatus
+                          ]
+                        : '授業'}
+                    </span>
                     <span>
                       {info.timeText} {info.event.title}
                       {info.event.extendedProps.room
@@ -600,26 +658,56 @@ export function CalendarPage() {
             ))}
           </ul>
         )}
+        {attendanceError && (
+          <p className="calendar-error" role="alert">
+            {attendanceError}
+          </p>
+        )}
         {classesOn(classes, date).map((item) => (
-          <Link
+          <div
             key={`${item.class_id}-${item.date}`}
-            className="selected-event selected-class"
-            to={`/timetable?year=${schoolYearOf(item.date)}`}
+            className={`selected-class-row${item.attendance ? ` is-${item.attendance}` : ''}`}
           >
-            <span className="class-label">授業</span>
-            <span>
-              <strong>
-                {day(item.start_at).toFormat('HH:mm')}〜
-                {day(item.end_at).toFormat('HH:mm')} {item.name}
-              </strong>
-              <span className="muted">
-                {item.term_name}・
-                {periodRange(item.first_period, item.last_period)}
-                {item.room ? `・${item.room}` : ''}
+            <Link
+              className="selected-event selected-class"
+              to={`/timetable?year=${schoolYearOf(item.date)}`}
+            >
+              <span className="class-label">
+                {item.attendance ? ATTENDANCE_LABEL[item.attendance] : '授業'}
               </span>
-            </span>
-            <span aria-hidden="true">›</span>
-          </Link>
+              <span>
+                <strong>
+                  {day(item.start_at).toFormat('HH:mm')}〜
+                  {day(item.end_at).toFormat('HH:mm')} {item.name}
+                </strong>
+                <span className="muted">
+                  {item.term_name}・
+                  {periodRange(item.first_period, item.last_period)}
+                  {item.room ? `・${item.room}` : ''}
+                </span>
+              </span>
+              <span aria-hidden="true">›</span>
+            </Link>
+            {item.date <= todayInTokyo() && (
+              <div
+                className="attendance-buttons"
+                role="group"
+                aria-label={`${item.name}の出欠`}
+              >
+                {ATTENDANCE.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`attendance-button is-${value}`}
+                    aria-pressed={item.attendance === value}
+                    onClick={() => void markAttendance(item, value)}
+                  >
+                    {ATTENDANCE_LABEL[value]}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         ))}
         {paydaysOn(paydays, date).length > 0 && (
           <ul className="selected-paydays" aria-label="この日の給料日">
@@ -687,6 +775,14 @@ export function CalendarPage() {
             to="/timetable"
           >
             時間割の設定
+          </Link>
+        )}
+        {mobile && (
+          <Link
+            className="button button-secondary mobile-add-event"
+            to="/attendance"
+          >
+            出席率を見る
           </Link>
         )}
       </section>

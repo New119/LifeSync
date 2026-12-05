@@ -10,6 +10,7 @@ import { CardsPage } from './features/cards/CardsPage'
 import { RecurringPage } from './features/recurring/RecurringPage'
 import { AccountPage } from './features/auth/AccountPage'
 import { TimetablePage } from './features/timetable/TimetablePage'
+import { AttendancePage } from './features/timetable/AttendancePage'
 
 export default function App() {
   return (
@@ -24,6 +25,7 @@ export default function App() {
         <Route path="recurring" element={<RecurringPage />} />
         <Route path="account" element={<AccountPage />} />
         <Route path="timetable" element={<TimetablePage />} />
+        <Route path="attendance" element={<AttendancePage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

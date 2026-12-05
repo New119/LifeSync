@@ -3,7 +3,7 @@
 # are always sent and replaced together. Dates are Asia/Tokyo business dates, and every
 # end date here is inclusive (a term or break "to July 31" includes July 31).
 from datetime import date, datetime
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
@@ -23,6 +23,8 @@ Room = Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)]
 SchoolYear = Annotated[int, Field(ge=2000, le=2100)]
 PeriodNumber = Annotated[int, Field(ge=1, le=MAX_PERIODS)]
 Weekday = Annotated[int, Field(ge=1, le=7)]  # ISO: 1 = Monday … 7 = Sunday
+# 出席・遅刻・欠席 (shown blue, yellow and red).
+AttendanceStatus = Literal["present", "late", "absent"]
 
 
 def year_bounds(school_year: int) -> tuple[date, date]:
@@ -197,6 +199,8 @@ class ClassSession(BaseModel):
     last_period: int
     start_at: datetime
     end_at: datetime
+    # 出席・遅刻・欠席 recorded for this session, or null when not recorded.
+    attendance: AttendanceStatus | None = None
 
 
 class BreakDays(BaseModel):
@@ -211,3 +215,56 @@ class BreakDays(BaseModel):
 class SessionList(BaseModel):
     items: list[ClassSession]
     breaks: list[BreakDays]
+
+
+class AttendanceInput(InputModel):
+    """One class session, named by its date and first period, and what happened."""
+
+    date: Day
+    first_period: PeriodNumber
+    status: AttendanceStatus
+
+
+class AttendanceSlot(InputModel):
+    date: Day
+    first_period: PeriodNumber = Field(strict=False)
+
+
+class AttendanceResponse(BaseModel):
+    timetable_id: str
+    date: date
+    first_period: int
+    status: AttendanceStatus
+    updated_at: datetime
+
+
+class AttendanceMark(BaseModel):
+    """A class session held up to today, and its record (null when not recorded)."""
+
+    date: date
+    first_period: int
+    status: AttendanceStatus | None
+
+
+class ClassAttendance(BaseModel):
+    """One class (same term and name; a class twice a week is one entry)."""
+
+    term_name: str
+    name: str
+    present: int
+    late: int
+    absent: int
+    unrecorded: int
+    sessions: list[AttendanceMark]
+
+
+class AttendanceSummary(BaseModel):
+    timetable_id: str
+    school_year: int
+    through: date  # sessions on or before this date (today, JST) are counted
+    # Totals over every class of the year (全体).
+    present: int
+    late: int
+    absent: int
+    unrecorded: int
+    classes: list[ClassAttendance]

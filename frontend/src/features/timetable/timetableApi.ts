@@ -1,6 +1,8 @@
 import { apiFetch } from '../../lib/auth'
 import { isDate } from '../../lib/url-state'
 import type {
+  AttendanceStatus,
+  AttendanceSummary,
   BreakDays,
   ClassSession,
   SessionList,
@@ -156,6 +158,10 @@ export async function deleteTimetable(identifier: string, version: number) {
   )
 }
 
+const STATUSES: readonly string[] = ['present', 'late', 'absent']
+const status = (v: unknown): v is AttendanceStatus =>
+  typeof v === 'string' && STATUSES.includes(v)
+
 const session = (v: unknown): v is ClassSession =>
   object(v) &&
   day(v.date) &&
@@ -168,7 +174,8 @@ const session = (v: unknown): v is ClassSession =>
   integer(v.last_period, 1, 12) &&
   instant(v.start_at) &&
   instant(v.end_at) &&
-  (v.end_at as string) > (v.start_at as string)
+  (v.end_at as string) > (v.start_at as string) &&
+  (v.attendance === null || status(v.attendance))
 const pause = (v: unknown): v is BreakDays =>
   object(v) && id(v.timetable_id) && name(v.name, 40) && span(v)
 
@@ -189,4 +196,73 @@ export async function listSessions(
   )
     throw new TimetableApiError(0)
   return { items: body.items, breaks: body.breaks }
+}
+
+// 出席・遅刻・欠席 (docs/LifeSync_timetable_design.md 6章).
+export async function recordAttendance(
+  timetableId: string,
+  date: string,
+  firstPeriod: number,
+  value: AttendanceStatus,
+) {
+  const body = await request(
+    `timetables/${timetableId}/attendance`,
+    200,
+    json('PUT', { date, first_period: firstPeriod, status: value }),
+  )
+  if (!object(body) || body.status !== value) throw new TimetableApiError(0)
+}
+
+export async function clearAttendance(
+  timetableId: string,
+  date: string,
+  firstPeriod: number,
+) {
+  const query = new URLSearchParams({
+    date,
+    first_period: String(firstPeriod),
+  })
+  await request(
+    `timetables/${timetableId}/attendance?${query}`,
+    204,
+    json('DELETE', {}),
+  )
+}
+
+const count = (v: unknown) => integer(v, 0, 100_000)
+const counts = (v: Record<string, unknown>) =>
+  count(v.present) && count(v.late) && count(v.absent) && count(v.unrecorded)
+
+export async function attendanceSummary(
+  timetableId: string,
+  signal?: AbortSignal,
+): Promise<AttendanceSummary> {
+  const body = await request(`timetables/${timetableId}/attendance`, 200, {
+    signal,
+  })
+  if (
+    !object(body) ||
+    !id(body.timetable_id) ||
+    !integer(body.school_year, 2000, 2100) ||
+    !day(body.through) ||
+    !counts(body) ||
+    !Array.isArray(body.classes) ||
+    !body.classes.every(
+      (c) =>
+        object(c) &&
+        name(c.term_name, 20) &&
+        name(c.name, 40) &&
+        counts(c) &&
+        Array.isArray(c.sessions) &&
+        c.sessions.every(
+          (m) =>
+            object(m) &&
+            day(m.date) &&
+            integer(m.first_period, 1, 12) &&
+            (m.status === null || status(m.status)),
+        ),
+    )
+  )
+    throw new TimetableApiError(0)
+  return body as unknown as AttendanceSummary
 }

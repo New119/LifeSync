@@ -537,6 +537,18 @@ uv run alembic upgrade head
 
 **既存DBの更新**：マイグレーション0008で `timetables`・`timetable_periods`・`timetable_terms`・`timetable_breaks`・`timetable_classes` を追加します（新規テーブルのみ。戻すと時間割がすべて消えます）。
 
+#### 出席率（出席・遅刻・欠席）
+
+カレンダーで日付を選ぶと、その日（今日まで）の授業に「出席・遅刻・欠席」のボタンが出ます。押すと記録され、授業が青・黄・赤で表示されます（もう一度押すと取り消し）。「出席率」（`/attendance`）で、年度の4月1日から今日までの全体と授業ごとの出席率（（出席＋遅刻）÷記録した回数。未記録は含めない）、回数、各回の色を確認できます。
+
+| Method | パス | 正常応答 |
+| --- | --- | --- |
+| GET | `/api/v1/timetables/{id}/attendance` | 200 全体と授業ごとの回数・各回（今日まで） |
+| PUT | `/api/v1/timetables/{id}/attendance` | 200（本文 `{date, first_period, status}`、同じ回は上書き。未来・授業のない回は422） |
+| DELETE | `/api/v1/timetables/{id}/attendance?date=&first_period=` | 204（未記録に戻す） |
+
+**既存DBの更新**：マイグレーション0010で `timetable_attendance` を追加します（新規テーブルのみ。戻すと出欠の記録がすべて消えます）。
+
 ### 検査・テスト
 
 ```sh

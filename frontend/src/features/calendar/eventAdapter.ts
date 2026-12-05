@@ -47,8 +47,11 @@ export function toClassEvent(session: ClassSession): EventInput {
     allDay: false,
     start: session.start_at,
     end: session.end_at,
-    classNames: ['calendar-class'],
+    classNames: session.attendance
+      ? ['calendar-class', `is-${session.attendance}`]
+      : ['calendar-class'],
     extendedProps: {
+      attendance: session.attendance,
       room: session.room,
       periods: periodRange(session.first_period, session.last_period),
       schoolYear: schoolYearOf(session.date),

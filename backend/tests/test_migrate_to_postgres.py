@@ -20,7 +20,8 @@ from app.db.seed import initialize
 from app.db.session import create_db_engine
 from app.main import create_app
 from app.models import AuthSession, Event, Transaction
-from app.services import auth
+from app.services import accounts, auth
+from app.services.email import MemorySender
 from app.services.recurring import record_due_for_all
 from tests.dbutil import database_url, on_postgres
 from tests.test_auth import PASSWORD, SECRET, Clock
@@ -51,157 +52,159 @@ def created(response):
 
 
 def fill(url, owner, amount=MAX_YEN):
-    """One user's data in every table, through the API (boundary times and amounts)."""
     with client_for(url, owner) as c:
-        food = c.get("/api/v1/categories", params={"kind": "expense"}).json()["items"][0]["id"]
-        salary = c.get("/api/v1/categories", params={"kind": "income"}).json()["items"][0]["id"]
-        timed = created(
-            c.post(
-                "/api/v1/events",
-                json={
-                    "title": "年越し",
-                    "all_day": False,
-                    "start_at": "2026-12-31T23:30:00+09:00",
-                    "end_at": "2027-01-01T00:30:00+09:00",
-                },
-            )
+        fill_with(c, amount)
+
+
+def fill_with(c, amount=MAX_YEN):
+    """One user's data in every table, through the API (boundary times and amounts)."""
+    food = c.get("/api/v1/categories", params={"kind": "expense"}).json()["items"][0]["id"]
+    salary = c.get("/api/v1/categories", params={"kind": "income"}).json()["items"][0]["id"]
+    timed = created(
+        c.post(
+            "/api/v1/events",
+            json={
+                "title": "年越し",
+                "all_day": False,
+                "start_at": "2026-12-31T23:30:00+09:00",
+                "end_at": "2027-01-01T00:30:00+09:00",
+            },
         )
-        created(
-            c.post(
-                "/api/v1/events",
-                json={
-                    "title": "終日",
-                    "all_day": True,
-                    "start_date": "2026-02-28",
-                    "end_date": "2026-03-01",
-                },
-            )
+    )
+    created(
+        c.post(
+            "/api/v1/events",
+            json={
+                "title": "終日",
+                "all_day": True,
+                "start_date": "2026-02-28",
+                "end_date": "2026-03-01",
+            },
         )
-        body = {"payment_method": "cash", "note": "メモ", "event_id": None}
-        created(
-            c.post(
-                "/api/v1/transactions",
-                json=body
-                | {
-                    "kind": "expense",
-                    "amount_yen": amount,
-                    "occurred_on": "2026-11-30",
-                    "category_id": food,
-                    "event_id": timed["id"],
-                },
-            )
+    )
+    body = {"payment_method": "cash", "note": "メモ", "event_id": None}
+    created(
+        c.post(
+            "/api/v1/transactions",
+            json=body
+            | {
+                "kind": "expense",
+                "amount_yen": amount,
+                "occurred_on": "2026-11-30",
+                "category_id": food,
+                "event_id": timed["id"],
+            },
         )
-        created(
-            c.post(
-                "/api/v1/transactions",
-                json=body
-                | {
-                    "kind": "income",
-                    "amount_yen": 1,
-                    "occurred_on": "2026-12-01",
-                    "category_id": salary,
-                },
-            )
+    )
+    created(
+        c.post(
+            "/api/v1/transactions",
+            json=body
+            | {
+                "kind": "income",
+                "amount_yen": 1,
+                "occurred_on": "2026-12-01",
+                "category_id": salary,
+            },
         )
-        assert (
-            c.put(
-                "/api/v1/budgets/2026-11", json={"amount_yen": 0, "expected_version": None}
-            ).status_code
-            == 201
+    )
+    assert (
+        c.put(
+            "/api/v1/budgets/2026-11", json={"amount_yen": 0, "expected_version": None}
+        ).status_code
+        == 201
+    )
+    assert (
+        c.put(
+            "/api/v1/budgets/2026-12", json={"amount_yen": MAX_YEN, "expected_version": None}
+        ).status_code
+        == 201
+    )
+    card = created(
+        c.post(
+            "/api/v1/cards",
+            json={
+                "name": "VISA",
+                "closing_day": 15,
+                "payment_month_offset": 1,
+                "payment_day": 10,
+            },
         )
-        assert (
-            c.put(
-                "/api/v1/budgets/2026-12", json={"amount_yen": MAX_YEN, "expected_version": None}
-            ).status_code
-            == 201
+    )
+    created(
+        c.post(
+            "/api/v1/transactions",
+            json=body
+            | {
+                "kind": "expense",
+                "amount_yen": 3000,
+                "occurred_on": "2026-11-10",
+                "category_id": food,
+                "payment_method": "credit_card",
+                "card_id": card["id"],
+            },
         )
-        card = created(
-            c.post(
-                "/api/v1/cards",
-                json={
-                    "name": "VISA",
-                    "closing_day": 15,
-                    "payment_month_offset": 1,
-                    "payment_day": 10,
-                },
-            )
+    )
+    cafe = created(
+        c.post(
+            "/api/v1/employers",
+            json=CAFE,
         )
-        created(
-            c.post(
-                "/api/v1/transactions",
-                json=body
-                | {
-                    "kind": "expense",
-                    "amount_yen": 3000,
-                    "occurred_on": "2026-11-10",
-                    "category_id": food,
-                    "payment_method": "credit_card",
-                    "card_id": card["id"],
-                },
-            )
+    )
+    created(
+        c.post(
+            "/api/v1/shifts",
+            json={
+                "employer_id": cafe["id"],
+                "start_at": at("2026-10-10", "09:00"),
+                "end_at": at("2026-10-10", "18:00"),
+                "breaks": [
+                    {"start_at": at("2026-10-10", "12:00"), "end_at": at("2026-10-10", "13:00")}
+                ],
+            },
         )
-        cafe = created(
-            c.post(
-                "/api/v1/employers",
-                json=CAFE,
-            )
+    )
+    created(
+        c.post(
+            f"/api/v1/employers/{cafe['id']}/pay-periods/2026-10-01/confirm",
+            json={"amount_yen": 9600, "paid_on": "2026-11-25"},
         )
-        created(
-            c.post(
-                "/api/v1/shifts",
-                json={
-                    "employer_id": cafe["id"],
-                    "start_at": at("2026-10-10", "09:00"),
-                    "end_at": at("2026-10-10", "18:00"),
-                    "breaks": [
-                        {"start_at": at("2026-10-10", "12:00"), "end_at": at("2026-10-10", "13:00")}
-                    ],
-                },
-            )
+    )
+    created(
+        c.post(
+            "/api/v1/recurring-templates",
+            json={
+                "name": "家賃",
+                "kind": "expense",
+                "amount_yen": 60000,
+                "category_id": food,
+                "payment_method": "bank",
+                "day_of_month": 31,
+                "start_on": "2026-10-01",
+            },
         )
-        created(
-            c.post(
-                f"/api/v1/employers/{cafe['id']}/pay-periods/2026-10-01/confirm",
-                json={"amount_yen": 9600, "paid_on": "2026-11-25"},
-            )
+    )
+    created(
+        c.post(
+            "/api/v1/timetables",
+            json={
+                "school_year": 2026,
+                "name": "2026年度",
+                "periods": [{"number": 1, "start": "09:00", "end": "10:30"}],
+                "terms": [
+                    {
+                        "name": "後期",
+                        "start_on": "2026-10-01",
+                        "end_on": "2027-01-31",
+                        "classes": [
+                            {"name": "英語", "weekday": 1, "first_period": 1, "last_period": 1}
+                        ],
+                    }
+                ],
+                "breaks": [{"name": "冬休み", "start_on": "2026-12-24", "end_on": "2027-01-07"}],
+            },
         )
-        created(
-            c.post(
-                "/api/v1/recurring-templates",
-                json={
-                    "name": "家賃",
-                    "kind": "expense",
-                    "amount_yen": 60000,
-                    "category_id": food,
-                    "payment_method": "bank",
-                    "day_of_month": 31,
-                    "start_on": "2026-10-01",
-                },
-            )
-        )
-        created(
-            c.post(
-                "/api/v1/timetables",
-                json={
-                    "school_year": 2026,
-                    "name": "2026年度",
-                    "periods": [{"number": 1, "start": "09:00", "end": "10:30"}],
-                    "terms": [
-                        {
-                            "name": "後期",
-                            "start_on": "2026-10-01",
-                            "end_on": "2027-01-31",
-                            "classes": [
-                                {"name": "英語", "weekday": 1, "first_period": 1, "last_period": 1}
-                            ],
-                        }
-                    ],
-                    "breaks": [
-                        {"name": "冬休み", "start_on": "2026-12-24", "end_on": "2027-01-07"}
-                    ],
-                },
-            )
-        )
+    )
 
 
 @pytest.fixture
@@ -222,6 +225,8 @@ def source(tmp_path, monkeypatch):
         with Session(engine) as s:
             auth.set_credentials(s, OWNER, PASSWORD, SECRET)
             auth.login(s, OWNER, PASSWORD, now.code())
+            assert accounts.set_email(s, OWNER, "owner@example.com")
+            accounts.issue_verification(s, MemorySender(), "https://127.0.0.1:8443", OWNER)
         # Sub-second UTC times survive the move.
         with engine.begin() as c:
             c.execute(

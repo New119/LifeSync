@@ -100,7 +100,7 @@ def test_empty_database_and_migration_reproduction(tmp_path):
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         with engine.connect() as c:
-            assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0008"
+            assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0009"
             schemas.append(schema_dump(c))
             assert compare_metadata(MigrationContext.configure(c), Base.metadata) == []
         assert set(inspect(engine).get_table_names()) == {
@@ -126,6 +126,7 @@ def test_empty_database_and_migration_reproduction(tmp_path):
             "timetable_classes",
             "auth_credentials",
             "auth_sessions",
+            "auth_tokens",
             "alembic_version",
         }
         command.downgrade(config, "base")
@@ -139,7 +140,7 @@ def test_schema_contract(database):
     engine, _ = database
     inspector = inspect(engine)
     expected = {
-        "users": {"display_name", "timezone", "currency"},
+        "users": {"display_name", "timezone", "currency", "email", "email_verified_at"},
         "categories": {"user_id", "kind", "name", "sort_order"},
         "events": {
             "user_id",
@@ -176,6 +177,8 @@ def test_schema_contract(database):
             if table == "events"
             else {"event_id"}
             if table == "transactions"
+            else {"email", "email_verified_at"}
+            if table == "users"
             else set()
         )
         assert {c["name"] for c in columns if c["nullable"]} == nullable

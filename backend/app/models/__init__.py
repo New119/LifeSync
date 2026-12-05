@@ -32,9 +32,15 @@ class User(CommonColumns, Base):
     display_name: Mapped[str] = mapped_column(String(80))
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Tokyo")
     currency: Mapped[str] = mapped_column(String(3), default="JPY")
+    # Login ID for ACCESS_MODE=public (LS-17), stored lower-cased. NULL for the local user
+    # until `auth_admin set-email`.
+    email: Mapped[str | None] = mapped_column(String(254))
+    email_verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     __table_args__ = (
         *common_checks(),
         CheckConstraint("length(trim(display_name)) BETWEEN 1 AND 80", name="display_name_length"),
+        # A unique index, not a constraint: SQLite can add it without rebuilding `users`.
+        Index("uq_users_email", "email", unique=True),
         CheckConstraint("timezone = 'Asia/Tokyo'", name="timezone"),
         CheckConstraint("currency = 'JPY'", name="currency"),
     )
@@ -388,7 +394,8 @@ class AuthCredential(Base):
         String(36), ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True
     )
     password_hash: Mapped[str] = mapped_column(String(255))
-    totp_secret: Mapped[str] = mapped_column(String(64))
+    # NULL: two-step verification not enabled (optional for public sign-ups, LS-17 Q-03).
+    totp_secret: Mapped[str | None] = mapped_column(String(64))
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
     failed_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     locked_until: Mapped[datetime | None] = mapped_column(UTCDateTime())
@@ -415,6 +422,23 @@ class AuthSession(Base):
         CheckConstraint("length(id) = 64", name="id_length"),
         CheckConstraint("length(csrf_token) >= 32", name="csrf_token_length"),
         Index("ix_auth_sessions_user_id", "user_id"),
+    )
+
+
+class AuthToken(Base):
+    """One-time email link (verify the address / reset the password). id is the SHA-256 hex."""
+
+    __tablename__ = "auth_tokens"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"))
+    purpose: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    __table_args__ = (
+        CheckConstraint("length(id) = 64", name="id_length"),
+        CheckConstraint("purpose IN ('verify_email', 'reset_password')", name="purpose"),
+        Index("ix_auth_tokens_user_id", "user_id"),
     )
 
 

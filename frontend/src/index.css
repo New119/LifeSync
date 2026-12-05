@@ -847,3 +847,62 @@ h3 {
 .login-card .button {
   min-height: 44px;
 }
+.login-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  font-size: 14px;
+}
+.login-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px; /* touch target */
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+/* Account settings (LS-17, public mode) */
+.account-panel {
+  display: grid;
+  gap: 16px;
+  max-width: 560px;
+}
+.account-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+}
+.account-facts dt {
+  color: #475569;
+}
+.account-facts dd {
+  overflow-wrap: anywhere;
+}
+.account-form {
+  display: grid;
+  gap: 16px;
+}
+.account-form .field input {
+  font-size: 16px;
+}
+.account-secret {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 18px;
+  letter-spacing: 0.05em;
+  overflow-wrap: anywhere;
+}
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.account-actions .button,
+.footer-link {
+  min-height: 44px;
+}
+.footer-link {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-primary);
+}

@@ -5,7 +5,7 @@ from app.core.config import Settings
 
 def _remote() -> bool:
     try:
-        return Settings().access_mode == "remote"
+        return Settings().requires_login
     except Exception:
         return False  # The app itself refuses to start with an invalid remote configuration.
 

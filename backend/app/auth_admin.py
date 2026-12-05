@@ -5,6 +5,7 @@ Usage (from backend/):
     uv run python -m app.auth_admin setup --reset    # new password + new TOTP, revokes sessions
     uv run python -m app.auth_admin revoke-sessions  # sign out every device
     uv run python -m app.auth_admin status
+    uv run python -m app.auth_admin set-email you@example.com  # login ID for public (LS-17)
 """
 
 import argparse
@@ -12,15 +13,18 @@ import getpass
 import sys
 import time
 from collections.abc import Callable
+from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.core import clock
 from app.core.config import Settings
 from app.core.credentials import match_totp, new_totp_secret, otpauth_uri, password_problem
 from app.db.session import create_db_engine
 from app.models import AuthCredential, AuthSession, User
-from app.services import auth
+from app.services import accounts, auth
+from app.services import email as mail
 
 
 def _group(secret: str) -> str:
@@ -42,6 +46,15 @@ def main(
     setup.add_argument("--reset", action="store_true", help="既存の設定を置き換える")
     commands.add_parser("revoke-sessions", help="すべての端末をログアウトさせる")
     commands.add_parser("status", help="設定状況を表示する")
+    set_email = commands.add_parser(
+        "set-email", help="公開モード（public）でログインに使うメールアドレスを設定する"
+    )
+    set_email.add_argument("email")
+    set_email.add_argument(
+        "--verified",
+        action="store_true",
+        help="確認メールを送らずに確認済みにする（本人のアドレスであることを確かめた場合のみ）",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -77,10 +90,15 @@ def main(
                 return 1
             if args.command == "status":
                 print(f"ログイン情報: {'設定済み' if existing else '未設定'}")
+                if user.email:
+                    state = "確認済み" if user.email_verified_at else "未確認"
+                    print(f"メールアドレス: {user.email}（{state}）")
                 print(f"有効なセッション: {sessions}件 / 接続モード: {settings.access_mode}")
                 if existing and existing.locked_until:
                     print(f"ロック期限(UTC): {existing.locked_until:%Y-%m-%d %H:%M}")
                 return 0
+            if args.command == "set-email":
+                return _set_email(session, settings, owner, args.email, args.verified)
             if args.command == "revoke-sessions":
                 count = auth.revoke_sessions(session, owner)
                 print(f"{count}件のセッションを失効させました。")
@@ -122,6 +140,34 @@ def main(
             return 0
     finally:
         engine.dispose()
+
+
+def _set_email(
+    session: Session, settings: Settings, owner: UUID, value: str, verified: bool
+) -> int:
+    email = accounts.normalize_email(value)
+    if email is None:
+        print("失敗しました: メールアドレスの形式を確認してください。", file=sys.stderr)
+        return 1
+    if not accounts.set_email(session, owner, email):
+        print("失敗しました: このメールアドレスは別のユーザーが使っています。", file=sys.stderr)
+        return 1
+    if verified:
+        session.execute(
+            update(User).where(User.id == str(owner)).values(email_verified_at=clock.now_utc())
+        )
+        session.commit()
+        print("メールアドレスを設定し、確認済みにしました。パスワードと二段階認証は今のままです。")
+        return 0
+    if settings.email_backend == "console" and settings.public_origin:
+        accounts.issue_verification(session, mail.ConsoleSender(), settings.public_origin, owner)
+        print("メールアドレスを設定しました。確認のリンクをログに出力しました。")
+        return 0
+    print(
+        "メールアドレスを設定しました（未確認）。メール送信の設定後に確認メールを送るか、"
+        "本人のアドレスなら --verified を付けて実行し直してください。"
+    )
+    return 0
 
 
 if __name__ == "__main__":

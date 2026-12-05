@@ -1,4 +1,4 @@
-"""Login, server-side sessions and lockout for ACCESS_MODE=remote (LS-14)."""
+"""Login, server-side sessions and lockout for ACCESS_MODE=remote (LS-14) and public (LS-17)."""
 
 import hashlib
 import logging
@@ -7,13 +7,13 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import Executable, delete, or_, update
+from sqlalchemy import Executable, delete, or_, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.core.credentials import hash_password, match_totp, verify_password
-from app.models import AuthCredential, AuthSession
+from app.models import AuthCredential, AuthSession, User
 
 SESSION_COOKIE = "__Host-lifesync_session"
 IDLE_TIMEOUT = timedelta(days=14)
@@ -85,8 +85,21 @@ def has_credentials(session: Session, user_id: UUID) -> bool:
     return found
 
 
-def login(session: Session, user_id: UUID, password: str, code: str) -> str:
-    """Verify password+TOTP together; return a new session token or raise."""
+def login_by_email(session: Session, email: str, password: str, code: str | None) -> str:
+    """ACCESS_MODE=public: the account with this verified email (LS-17). An unknown or
+    unverified address fails exactly like a wrong password, at the same scrypt cost."""
+    user_id = session.scalar(
+        select(User.id).where(User.email == email, User.email_verified_at.is_not(None))
+    )
+    session.rollback()
+    if user_id is None:
+        verify_password(password, None)
+        raise LoginFailed
+    return login(session, UUID(user_id), password, code)
+
+
+def login(session: Session, user_id: UUID, password: str, code: str | None) -> str:
+    """Verify password (+TOTP when enabled) together; return a new session token or raise."""
     now = clock.now_utc()
     # SQLite: take the write lock with the transaction's first statement (busy_timeout applies),
     # like BEGIN IMMEDIATE. Reading first and writing later lets parallel attempts deadlock on
@@ -107,8 +120,14 @@ def login(session: Session, user_id: UUID, password: str, code: str) -> str:
         session.rollback()
         raise LoginLocked(retry)
     password_ok = verify_password(password, credential.password_hash)
-    step = match_totp(credential.totp_secret, code, now.timestamp(), credential.totp_last_step)
-    if not password_ok or step is None:
+    step = None
+    code_ok = True
+    if credential.totp_secret is not None:  # Two-step verification is optional (LS-17 Q-03).
+        step = match_totp(
+            credential.totp_secret, code or "", now.timestamp(), credential.totp_last_step
+        )
+        code_ok = step is not None
+    if not password_ok or not code_ok:
         credential.failed_count += 1
         if credential.failed_count >= LOCK_AFTER:
             credential.locked_until = now + _lock_duration(credential.failed_count)
@@ -116,7 +135,8 @@ def login(session: Session, user_id: UUID, password: str, code: str) -> str:
         raise LoginFailed
     credential.failed_count = 0
     credential.locked_until = None
-    credential.totp_last_step = step
+    if step is not None:
+        credential.totp_last_step = step
     token = secrets.token_urlsafe(32)
     session.execute(
         delete(AuthSession).where(

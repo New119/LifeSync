@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from threading import Lock
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Query
 from fastapi.concurrency import run_in_threadpool
@@ -12,6 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import select
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from app.api.auth import router as auth_router
@@ -56,11 +58,42 @@ class _ModeHint(BaseSettings):
     access_mode: str = "local"
 
 
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost"}
+
+
+def check_public_startup(settings: Settings) -> None:
+    """public mode (LS-17): HTTPS origin, PostgreSQL, a way to send account emails."""
+    if not settings.public_origin:
+        raise RuntimeError("ACCESS_MODE=public には https:// の PUBLIC_ORIGIN が必要です。")
+    if make_url(settings.database_url).get_backend_name() != "postgresql":
+        raise RuntimeError("ACCESS_MODE=public はPostgreSQLの DATABASE_URL でのみ起動します。")
+    if settings.email_backend == "disabled":
+        raise RuntimeError("ACCESS_MODE=public にはメール送信の設定（EMAIL_BACKEND）が必要です。")
+    if urlsplit(settings.public_origin).hostname not in LOOPBACK_HOSTS:
+        # The console sender writes reset links to the log: local trials only (LS-18 adds mail).
+        raise RuntimeError(
+            "EMAIL_BACKEND=console はPC内での試用（PUBLIC_ORIGINが127.0.0.1）専用です。"
+        )
+    engine = create_db_engine(settings.database_url)
+    try:
+        with Session(engine) as session:
+            session.execute(select(User.email).limit(1))
+    except Exception as error:
+        raise RuntimeError("DBを確認できません。マイグレーションを適用してください。") from error
+    finally:
+        engine.dispose()
+    if not (FRONTEND_DIST / "index.html").is_file():
+        raise RuntimeError("frontend/dist がありません。`npm run build` を実行してください。")
+
+
 def check_remote_startup(settings: Settings | None) -> None:
-    """remote mode must never start without HTTPS origin, user and login credentials."""
+    """remote/public must never start without HTTPS origin and login (credentials)."""
     if settings is None:
-        if _ModeHint().access_mode == "remote":
-            raise RuntimeError("ACCESS_MODE=remote の設定が不正です（PUBLIC_ORIGIN等を確認）。")
+        if _ModeHint().access_mode in ("remote", "public"):
+            raise RuntimeError("ACCESS_MODE の設定が不正です（PUBLIC_ORIGIN等を確認）。")
+        return
+    if settings.access_mode == "public":
+        check_public_startup(settings)
         return
     if settings.access_mode != "remote":
         return
@@ -113,7 +146,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except Exception:
         settings = None
     check_remote_startup(settings)
-    if settings is not None and settings.access_mode == "remote" and not app.state.spa_routed:
+    if settings is not None and settings.requires_login and not app.state.spa_routed:
         # Added last at startup so it never shadows API (or test) routes; local mode uses Vite.
         app.add_api_route("/{path:path}", frontend, methods=["GET"], include_in_schema=False)
         app.state.spa_routed = True
@@ -175,7 +208,7 @@ def create_app(*, auto_record: bool = False) -> FastAPI:
 
 
 def frontend(path: str, settings: SettingsDependency) -> FileResponse:
-    if settings.access_mode != "remote" or path == "api" or path.startswith("api/"):
+    if not settings.requires_login or path == "api" or path.startswith("api/"):
         raise ApiError(404)
     return spa_file(path)
 

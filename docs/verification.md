@@ -649,3 +649,45 @@ PostgreSQLで初めて全テストを流し、9件が失敗した。テストの
 - 実データのバックアップのコピーでのリハーサルは未実施（Q-04により公開先が決まってから。New さんのPCで行う）。
 - PostgreSQLで書き込みを再開した後にSQLiteへ戻す手段はない（設計書4.1）。
 
+
+## LS-17 公開モード（複数ユーザー）検証記録（2026-12-04、Asia/Tokyo）
+
+| 実行 | 結果 |
+| --- | --- |
+| ruff / format / mypy | 合格 |
+| pytest（SQLite） | 572件成功、33件スキップ（PostgreSQLが必要な移行・公開モードのテスト） |
+| pytest（PostgreSQL 16） | 607件成功、2件スキップ（SQLite専用の小数金額のDB単体テスト） |
+| ESLint / tsc / build | 合格 |
+| Vitest（TZ=UTC / America/Los_Angeles / Asia/Tokyo） | 各266件成功 |
+| Playwright local / remote / public（Chromium、`--trace off`） | 88件 / 2件 / 2件成功 |
+
+Playwrightは、同梱ブラウザが実行環境になかったため一時的な設定で `executablePath` だけを実行環境のChromiumに向けた（一時設定はコミットしていない）。localの `dashboard.spec.ts`「月の前後・当月・再読込・戻る進む…」が1回だけ失敗し、単独・ファイル単位の再実行（3回）では合格した。原因の候補として、ログイン画面の状態を持つ `AuthGate` がブラウザの戻る・進むで再描画され、そのたびにアプリ全体へ新しい値を渡していた点を直した（値を固定）。その後の再実行（2回）でも合格。
+
+### 完了条件との対応（Issue #17）
+
+| 完了条件・検証項目 | 確認したテスト |
+| --- | --- |
+| 2ユーザー分離 | `tests/test_public_isolation.py`：2人が全テーブルにデータを持つ状態で、Bobの読み取りAPI 21種にAliceのID・金額・名前・メールが一切出ない／Aliceの予定・取引・勤務先・シフト・カード・請求・定期・給与の確定・定期の記録の詳細・変更・削除・取消がすべて404／Aliceのカテゴリ・予定・カード・勤務先を指定した登録が404・422でDBに混ざらない／集計はそれぞれ自分の金額だけ／片方のログアウトがもう片方に影響しない。E2E `public.spec.ts` で画面からも確認 |
+| 認証引継ぎ | `test_takeover_of_the_existing_user`（既存ユーザーにメールを設定し、同じID・パスワード・二段階認証でログインできる。他人のメールは設定できない）、`test_migrate_copies_everything_and_matches`（移行後も同じログイン情報でログインできる） |
+| 移行件数・合計、UUID・日時・金額・FK | 「LS-17 移行ツール 検証記録」を参照 |
+| 復旧 | 移行の失敗時に移行先が空のまま（同上）、パスワード再設定（`test_password_reset`・`test_two_step_verification_is_required_when_enabled`・E2E） |
+
+### 公開モードのアカウント（設計書3章）
+
+| ケース | 確認したテスト |
+| --- | --- |
+| 登録→確認メール→確認→ログイン、初期カテゴリ11件、未確認はログイン不可 | `test_sign_up_verify_login_and_own_data`、E2E |
+| 登録済みのアドレスを上書きしない・登録の有無を応答で明かさない | `test_existing_address_is_never_overwritten_and_not_revealed`、`test_password_reset`（未登録アドレスも202でメールなし） |
+| 同時に同じアドレスで登録しても1人分 | `test_parallel_sign_ups_with_one_address_make_one_account` |
+| リンクの有効期限・1回限り・再送で古いリンクが無効 | `test_verification_link_expires`、`test_reset_link_expires_after_an_hour`、`test_unverified_sign_up_again_replaces_the_link` |
+| 入力の誤りは項目名だけ返し、値（パスワード・メール）を出さない | `test_sign_up_validation`（4通り） |
+| 二段階認証の設定・解除、設定済みはログインと再設定にコードが必要、誤コードでリンクが無効 | `test_two_step_can_be_turned_on_and_off`、`test_two_step_verification_is_required_when_enabled`、Vitest `AccountPage.test.tsx` |
+| ロックはアカウント単位 | `test_lockout_is_per_account` |
+| `local`・`remote` では公開用APIが404、`remote` のログインは従来どおり | `test_public_endpoints_only_in_public_mode`、`test_remote_login_takes_no_email_and_needs_the_code`、E2E remote |
+| 起動条件（https・PostgreSQL・メール送信・console はPC内のみ） | `test_public_mode_refuses_to_start`（4通り） |
+
+### 未解決事項
+
+- メール送信サービス、公開先、登録・ログイン・メール送信のIP単位のレート制限、退会、認証アプリを失くした公開ユーザーの復旧はLS-18。
+- 実機スマホ・Safariでの登録・ログイン画面の確認は未実施（公開先が決まってから）。
+- 実データのバックアップのコピーでの移行リハーサルは未実施（Q-04）。

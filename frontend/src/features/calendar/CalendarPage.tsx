@@ -27,8 +27,23 @@ import {
   eventPeriod,
   eventTimeLabel,
 } from './calendarDate'
-import { SHIFT_PREFIX, toCalendarEvent, toShiftEvent } from './eventAdapter'
-import { useSearchParams } from 'react-router'
+import {
+  BREAK_PREFIX,
+  CLASS_PREFIX,
+  SHIFT_PREFIX,
+  toBreakEvent,
+  toCalendarEvent,
+  toClassEvent,
+  toShiftEvent,
+} from './eventAdapter'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import {
+  breaksOn,
+  classesOn,
+  useTimetableSessions,
+} from './useTimetableSessions'
+import { periodRange, schoolYearOf } from '../timetable/timetableForm'
+import '../timetable/timetable.css'
 import { useCalendarShifts } from './useCalendarShifts'
 import { paydayAria, paydayLabel, paydaysOn, usePaydays } from './usePaydays'
 import {
@@ -102,6 +117,10 @@ export function CalendarPage() {
   const [notice, setNotice] = useState('')
   const [params, setParams] = useSearchParams()
   const shiftsShown = params.get('shifts') !== '0'
+  const classesShown = params.get('classes') !== '0'
+  const navigate = useNavigate()
+  // Timetable classes (時間割): computed weekly events; a failure only omits them.
+  const classes = useTimetableSessions(range, classesShown, revision)
   const shiftData = useCalendarShifts(range, true, revision)
   // Payday markers follow the shift toggle; failures only omit them.
   const paydays = usePaydays(range, shiftsShown, revision)
@@ -131,8 +150,10 @@ export function CalendarPage() {
           shiftData.employers.find((e) => e.id === shift.employer_id),
         ),
       ),
+      ...classes.items.map(toClassEvent),
+      ...classes.breaks.map(toBreakEvent),
     ],
-    [current.items, visibleShifts, shiftData.employers],
+    [current.items, visibleShifts, shiftData.employers, classes],
   )
   const selected = current.items
     .filter((event) => eventOverlapsDate(event, date))
@@ -222,6 +243,9 @@ export function CalendarPage() {
         actions={
           !mobile && (
             <div className="calendar-add">
+              <Link className="button button-secondary" to="/timetable">
+                時間割の設定
+              </Link>
               <Button
                 ref={addButton}
                 variant="primary"
@@ -289,6 +313,22 @@ export function CalendarPage() {
               />
               シフトを重ねる
             </label>
+            <label className="check-field calendar-shift-toggle">
+              <input
+                type="checkbox"
+                checked={classesShown}
+                onChange={(e) => {
+                  const show = e.target.checked
+                  setParams((previous) => {
+                    const next = new URLSearchParams(previous)
+                    if (show) next.delete('classes')
+                    else next.set('classes', '0')
+                    return next
+                  })
+                }}
+              />
+              時間割を重ねる
+            </label>
           </div>
         }
       />
@@ -303,7 +343,9 @@ export function CalendarPage() {
           <Button onClick={refresh}>予定一覧を再取得</Button>
         </div>
       )}
-      {current.status === 'success' && !current.items.length && (
+      {current.status === 'success' &&
+        !current.items.length &&
+        !classes.items.length && (
         <p className="calendar-feedback">この表示範囲に予定はありません。</p>
       )}
       {shiftsShown && shiftData.status === 'error' && (
@@ -366,6 +408,8 @@ export function CalendarPage() {
                     eventOverlapsDate(event, value),
                   ).length,
                   shiftCount = shiftsOn(value).length,
+                  classCount = classesOn(classes, value).length,
+                  dayBreaks = breaksOn(classes, value),
                   dayPaydays = paydaysOn(paydays, value),
                   dayWithdrawals = withdrawalsOn(withdrawals, value),
                   dayPlans = plansOn(plans, value)
@@ -376,7 +420,7 @@ export function CalendarPage() {
                     aria-label={
                       allDayRow
                         ? `${value}の終日予定を追加`
-                        : `${value}を選択${current.status === 'success' ? `、予定${count}件` : ''}${shiftCount ? `、シフト${shiftCount}件` : ''}${paydayAria(dayPaydays)}${withdrawalAria(dayWithdrawals)}${planAria(dayPlans)}${dayMoneyLabel(money.status, money.data, value)}`
+                        : `${value}を選択${current.status === 'success' ? `、予定${count}件` : ''}${shiftCount ? `、シフト${shiftCount}件` : ''}${classCount ? `、授業${classCount}件` : ''}${dayBreaks.map((b) => `、休み：${b.name}`).join('')}${paydayAria(dayPaydays)}${withdrawalAria(dayWithdrawals)}${planAria(dayPlans)}${dayMoneyLabel(money.status, money.data, value)}`
                     }
                     aria-pressed={value === date}
                     onClick={(e) => {
@@ -391,6 +435,11 @@ export function CalendarPage() {
                     {mobile && !allDayRow && shiftCount > 0 && (
                       <span className="calendar-day-shift" aria-hidden="true">
                         勤務
+                      </span>
+                    )}
+                    {mobile && !allDayRow && classCount > 0 && (
+                      <span className="calendar-day-class" aria-hidden="true">
+                        授業{classCount}
                       </span>
                     )}
                     {!allDayRow && dayPaydays.length > 0 && (
@@ -420,7 +469,29 @@ export function CalendarPage() {
                 )
               }}
               eventContent={(info) =>
-                info.event.id.startsWith(SHIFT_PREFIX) ? (
+                info.event.id.startsWith(BREAK_PREFIX) ? (
+                  <span className="fc-event-title">{info.event.title}</span>
+                ) : info.event.id.startsWith(CLASS_PREFIX) ? (
+                  <button
+                    className="calendar-event calendar-class-event"
+                    type="button"
+                    aria-label={`授業：${info.event.title} ${info.event.extendedProps.periods as string} ${info.timeText}`}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      void navigate(
+                        `/timetable?year=${info.event.extendedProps.schoolYear as number}`,
+                      )
+                    }}
+                  >
+                    <span className="class-label">授業</span>
+                    <span>
+                      {info.timeText} {info.event.title}
+                      {info.event.extendedProps.room
+                        ? `（${info.event.extendedProps.room as string}）`
+                        : ''}
+                    </span>
+                  </button>
+                ) : info.event.id.startsWith(SHIFT_PREFIX) ? (
                   <button
                     className="calendar-event calendar-shift-event"
                     type="button"
@@ -520,6 +591,36 @@ export function CalendarPage() {
             </button>
           )
         })}
+        {breaksOn(classes, date).length > 0 && (
+          <ul className="selected-breaks" aria-label="この日の休み（時間割）">
+            {breaksOn(classes, date).map((b) => (
+              <li key={`${b.timetable_id}-${b.start_on}-${b.name}`}>
+                休み：{b.name}（授業なし）
+              </li>
+            ))}
+          </ul>
+        )}
+        {classesOn(classes, date).map((item) => (
+          <Link
+            key={`${item.class_id}-${item.date}`}
+            className="selected-event selected-class"
+            to={`/timetable?year=${schoolYearOf(item.date)}`}
+          >
+            <span className="class-label">授業</span>
+            <span>
+              <strong>
+                {day(item.start_at).toFormat('HH:mm')}〜
+                {day(item.end_at).toFormat('HH:mm')} {item.name}
+              </strong>
+              <span className="muted">
+                {item.term_name}・
+                {periodRange(item.first_period, item.last_period)}
+                {item.room ? `・${item.room}` : ''}
+              </span>
+            </span>
+            <span aria-hidden="true">›</span>
+          </Link>
+        ))}
         {paydaysOn(paydays, date).length > 0 && (
           <ul className="selected-paydays" aria-label="この日の給料日">
             {paydaysOn(paydays, date).map((payday) => (
@@ -579,6 +680,14 @@ export function CalendarPage() {
           >
             ＋ シフトを追加
           </Button>
+        )}
+        {mobile && (
+          <Link
+            className="button button-secondary mobile-add-event"
+            to="/timetable"
+          >
+            時間割の設定
+          </Link>
         )}
       </section>
       {shiftSession && (

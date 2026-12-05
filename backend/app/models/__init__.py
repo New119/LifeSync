@@ -619,3 +619,132 @@ class RecurringOccurrence(CommonColumns, Base):
             name="status",
         ),
     )
+
+
+class Timetable(CommonColumns, Base):
+    """A school year's weekly timetable (時間割). The year runs from April 1 of school_year
+    to March 31 of the next year. Class sessions shown on the calendar are computed from
+    its terms, periods, classes and breaks; they are never stored one by one."""
+
+    __tablename__ = "timetables"
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"))
+    school_year: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(40))
+    __table_args__ = (
+        *common_checks(),
+        UniqueConstraint("user_id", "id", name="uq_timetables_owner_id"),
+        UniqueConstraint("user_id", "school_year"),
+        CheckConstraint("school_year BETWEEN 2000 AND 2100", name="school_year_range"),
+        CheckConstraint("length(trim(name)) BETWEEN 1 AND 40", name="name_length"),
+    )
+
+
+class TimetablePeriod(Base):
+    """A numbered class period (時限) and its JST clock times. Replaced with its timetable."""
+
+    __tablename__ = "timetable_periods"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36))
+    timetable_id: Mapped[str] = mapped_column(String(36))
+    number: Mapped[int] = mapped_column(Integer)
+    # Minutes after 00:00 JST; the API exposes them as "HH:MM".
+    start_minute: Mapped[int] = mapped_column(Integer)
+    end_minute: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (
+        UniqueConstraint("timetable_id", "number"),
+        ForeignKeyConstraint(
+            ["user_id", "timetable_id"],
+            ["timetables.user_id", "timetables.id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("length(id) = 36", name="id_length"),
+        CheckConstraint("number BETWEEN 1 AND 12", name="number_range"),
+        CheckConstraint(
+            "start_minute BETWEEN 0 AND 1439 AND end_minute BETWEEN 1 AND 1439"
+            " AND end_minute > start_minute",
+            name="time_range",
+        ),
+        Index("ix_timetable_periods_user_timetable", "user_id", "timetable_id"),
+    )
+
+
+class TimetableTerm(Base):
+    """A class period of the year (前期・後期・通年 …): its classes repeat weekly from
+    start_on to end_on (both inclusive). Replaced with its timetable."""
+
+    __tablename__ = "timetable_terms"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36))
+    timetable_id: Mapped[str] = mapped_column(String(36))
+    name: Mapped[str] = mapped_column(String(20))
+    start_on: Mapped[date] = mapped_column(Date)
+    end_on: Mapped[date] = mapped_column(Date)
+    sort_order: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (
+        UniqueConstraint("user_id", "id", name="uq_timetable_terms_owner_id"),
+        ForeignKeyConstraint(
+            ["user_id", "timetable_id"],
+            ["timetables.user_id", "timetables.id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("length(id) = 36", name="id_length"),
+        CheckConstraint("length(trim(name)) BETWEEN 1 AND 20", name="name_length"),
+        CheckConstraint("end_on >= start_on", name="period"),
+        CheckConstraint("sort_order >= 0", name="sort_order"),
+        Index("ix_timetable_terms_user_timetable", "user_id", "timetable_id"),
+    )
+
+
+class TimetableBreak(Base):
+    """Days without classes (長期休暇・行事・休校日), start_on to end_on inclusive. Applies to
+    every term of its timetable. Replaced with its timetable."""
+
+    __tablename__ = "timetable_breaks"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36))
+    timetable_id: Mapped[str] = mapped_column(String(36))
+    name: Mapped[str] = mapped_column(String(40))
+    start_on: Mapped[date] = mapped_column(Date)
+    end_on: Mapped[date] = mapped_column(Date)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["user_id", "timetable_id"],
+            ["timetables.user_id", "timetables.id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("length(id) = 36", name="id_length"),
+        CheckConstraint("length(trim(name)) BETWEEN 1 AND 40", name="name_length"),
+        CheckConstraint("end_on >= start_on", name="period"),
+        Index("ix_timetable_breaks_user_timetable", "user_id", "timetable_id"),
+    )
+
+
+class TimetableClass(Base):
+    """A weekly class (授業) in a term: an ISO weekday and a run of periods. Replaced with
+    its timetable."""
+
+    __tablename__ = "timetable_classes"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36))
+    term_id: Mapped[str] = mapped_column(String(36))
+    name: Mapped[str] = mapped_column(String(40))
+    room: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    weekday: Mapped[int] = mapped_column(Integer)
+    first_period: Mapped[int] = mapped_column(Integer)
+    last_period: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["user_id", "term_id"],
+            ["timetable_terms.user_id", "timetable_terms.id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("length(id) = 36", name="id_length"),
+        CheckConstraint("length(trim(name)) BETWEEN 1 AND 40", name="name_length"),
+        CheckConstraint("length(room) <= 40", name="room_length"),
+        CheckConstraint("weekday BETWEEN 1 AND 7", name="weekday_range"),
+        CheckConstraint(
+            "first_period BETWEEN 1 AND 12 AND last_period BETWEEN first_period AND 12",
+            name="period_range",
+        ),
+        Index("ix_timetable_classes_user_term", "user_id", "term_id"),
+    )

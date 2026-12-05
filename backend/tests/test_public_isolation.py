@@ -23,6 +23,7 @@ from app.models import (
     RecurringOccurrence,
     RecurringTemplate,
     Shift,
+    Timetable,
     Transaction,
     User,
 )
@@ -66,6 +67,8 @@ READS = [
     "/api/v1/recurring-templates",
     "/api/v1/recurring/month?month=2026-11",
     "/api/v1/recurring/month?month=2026-12",
+    "/api/v1/timetables",
+    "/api/v1/timetable-sessions?from=2026-12-14&to=2027-01-18",
     "/api/v1/auth/two-step",
 ]
 
@@ -106,6 +109,7 @@ def owned(engine, email):
             CardStatement,
             RecurringTemplate,
             RecurringOccurrence,
+            Timetable,
         ):
             ids[model.__tablename__] = list(
                 c.scalars(select(model.id).where(model.user_id == user_id))
@@ -171,6 +175,26 @@ def test_details_changes_and_deletes_of_the_other_users_data_are_404(two_users):
             json={"expected_version": 1, "transaction_expected_version": 1},
         )
         assert response.status_code == 404
+    for identifier in ids["timetables"]:
+        url = f"/api/v1/timetables/{identifier}"
+        mine = alice.get(url).json()
+        replace = {
+            "school_year": mine["school_year"],
+            "name": "上書き",
+            "periods": [{"number": 1, "start": "09:00", "end": "10:30"}],
+            "terms": [{"name": "通年", "start_on": "2026-04-01", "end_on": "2027-03-31"}],
+            "breaks": [],
+            "expected_version": mine["version"],
+        }
+        assert bob.get(url).status_code == 404, url
+        assert bob.put(url, json=replace).status_code == 404, url
+        deleted = bob.request(
+            "DELETE",
+            url,
+            params={"expected_version": mine["version"]},
+            headers={"Content-Type": "application/json"},
+        )
+        assert deleted.status_code == 404, url
     for identifier in ids["employers"]:
         periods = bob.get(f"/api/v1/employers/{identifier}/pay-periods", params={"year": 2026})
         assert periods.status_code == 404

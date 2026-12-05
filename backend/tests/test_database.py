@@ -100,7 +100,7 @@ def test_empty_database_and_migration_reproduction(tmp_path):
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         with engine.connect() as c:
-            assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0008"
+            assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0009"
             schemas.append(schema_dump(c))
             assert compare_metadata(MigrationContext.configure(c), Base.metadata) == []
         assert set(inspect(engine).get_table_names()) == {
@@ -119,6 +119,11 @@ def test_empty_database_and_migration_reproduction(tmp_path):
             "card_statement_items",
             "recurring_templates",
             "recurring_occurrences",
+            "timetables",
+            "timetable_periods",
+            "timetable_terms",
+            "timetable_breaks",
+            "timetable_classes",
             "auth_credentials",
             "auth_sessions",
             "auth_tokens",

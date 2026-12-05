@@ -174,6 +174,11 @@ def test_backup_restore_round_trip_keeps_counts_totals_and_fk(source, tmp_path):
         "card_statement_items": 0,
         "recurring_templates": 0,
         "recurring_occurrences": 0,
+        "timetables": 0,
+        "timetable_periods": 0,
+        "timetable_terms": 0,
+        "timetable_breaks": 0,
+        "timetable_classes": 0,
     }
     assert manifest["summary"]["linked_transactions"] == [2, 2000]
     if os.name == "posix":
@@ -397,7 +402,7 @@ def test_backup_from_older_revision_without_employers_still_restores(tmp_path):
     assert outcome.needs_upgrade and outcome.summary == result.summary
     migrate(tmp_path / "restored.db")
     upgraded = create_backup(tmp_path / "restored.db", tmp_path / "after", now=NOW).summary
-    assert upgraded["revision"] == "0008" and upgraded["counts"]["employers"] == 0
+    assert upgraded["revision"] == "0009" and upgraded["counts"]["employers"] == 0
     assert upgraded["counts"]["categories"] == 1  # バイト収入 added for the restored user
     assert "勤務先" not in backup_module.describe(result.summary)
     assert "勤務先0" in backup_module.describe(upgraded)

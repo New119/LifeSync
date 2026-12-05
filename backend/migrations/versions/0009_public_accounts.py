@@ -1,7 +1,7 @@
 """public_accounts
 
-Revision ID: 0008
-Revises: 0007
+Revision ID: 0009
+Revises: 0008
 Create Date: 2026-12-04 10:31:30.138911
 
 Accounts for ACCESS_MODE=public (LS-17): login email on users, optional two-step verification
@@ -16,8 +16,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "0008"
-down_revision: str | Sequence[str] | None = "0007"
+revision: str = "0009"
+down_revision: str | Sequence[str] | None = "0008"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -117,7 +117,7 @@ def downgrade() -> None:
         sa.text("SELECT count(*) FROM auth_credentials WHERE totp_secret IS NULL")
     )
     if without:
-        raise RuntimeError("二段階認証を設定していないユーザーがいるため、0008より前へ戻せません。")
+        raise RuntimeError("二段階認証を設定していないユーザーがいるため、0009より前へ戻せません。")
     op.drop_index("uq_users_email", table_name="users")
     op.drop_column("users", "email_verified_at")
     op.drop_column("users", "email")

@@ -4,6 +4,7 @@
 - 目的：資料の再構成（[design.md](design.md)）の前後で、エージェントが読む量と作業の質を比べる。
 - 道具：Claude Code の `claude -p`（非対話実行）と `--output-format json`。
 - 状態：**計測は未実施。** 記録表の値はすべて「未実施」。推測で埋めない。
+- 固定する条件：モデル `claude-sonnet-5-5`、`--effort medium`（2026-12-16決定、design.md 6.2）。再構成の前後で必ず同じにする。
 
 ## 1. 現状の読む資料の量（文字数）
 
@@ -74,13 +75,38 @@ frontend/tests/TimetableUI.test.tsx に、上限ちょうど（エラーなし�
 
 ## 5. 実行手順
 
+### 5.0 計測前の確認：モデルと推論の強さが使えるか
+
+本計測の前に1回だけ、計測する環境で次を実行する。リポジトリの外の空のフォルダで行い、記録表には入れない。
+
+```sh
+mkdir -p /tmp/model-check && cd /tmp/model-check
+CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p "Reply with the single word OK." \
+  --model claude-sonnet-5-5 --effort medium \
+  --settings '{"autoMemoryEnabled": false}' \
+  --tools "" --no-session-persistence \
+  --output-format json > check.json
+jq '{is_error, result, models: (.modelUsage | keys)}' check.json
+```
+
+- 使える：`is_error` が `false` で、`models` に `claude-sonnet-5-5` を含む名前だけが出る。
+- 使えない：`is_error` が `true`、`models` が空、または別のモデル名が出る。**この場合は計測しない**で、`result` の内容を記録して利用者に知らせる。
+- `--effort medium` が受け付けられない場合は、`claude` がエラーを出して始まらない。この場合も計測しない。
+
+確認の記録：
+
+| 日付 | 環境 | Claude Code | 結果 |
+| --- | --- | --- | --- |
+| 2026-12-16 | 作業用のクラウド環境（計測する環境ではない） | 2.1.348 | **不明。** サインインしていないため認証エラーで終わり、モデルを確かめられなかった。オプションの書き方自体は受け付けられた（エラーで止まらずにJSONを出力した） |
+| 未実施 | 計測する環境 | 未実施 | 未実施 |
+
 ### 5.1 毎回そろえるもの
 
 | 項目 | そろえ方 |
 | --- | --- |
 | コミット | 2章の基準コミットを、毎回新しい作業フォルダにチェックアウトする（`git status` が空であること） |
-| モデル | `--model` に**完全なモデル名**を書く（`opus` などの別名は、指す先が変わることがあるため使わない） |
-| 推論の強さ | `--effort` を毎回同じ値にする |
+| モデル | `--model claude-sonnet-5-5`（完全なモデル名。`sonnet` などの別名は指す先が変わることがあるため使わない） |
+| 推論の強さ | `--effort medium` |
 | Claude Code のバージョン | 各回の前に `claude --version` を記録する。3回の途中で変わったら、その条件の3回をやり直す |
 | 権限 | `--permission-mode`・`--allowedTools`・`--permission-prompts none` を下のコマンドのとおり固定する。`--setting-sources project` で利用者の設定ファイル（`~/.claude/settings.json`）の許可規則を読まないようにする |
 | 自動メモリ | 5.2のとおり無効にする |
@@ -100,7 +126,7 @@ Claude Code の自動メモリは、前の回に書いたメモを次の回の�
 
 ### 5.3 実行コマンド
 
-`<モデル名>`・`<強さ>` は計測前に決めて、記録表に書く。`前-1` は回の名前。
+`前-1` は回の名前。
 
 ```sh
 RUN=前-1
@@ -108,8 +134,8 @@ cd /path/to/measure-$RUN        # 基準コミットをチェックアウトし�
 claude --version > ../$RUN.version.txt
 date -u +%FT%TZ > ../$RUN.start.txt
 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p "$(cat ../prompt-a.txt)" \
-  --model <モデル名> \
-  --effort <強さ> \
+  --model claude-sonnet-5-5 \
+  --effort medium \
   --setting-sources project \
   --settings '{"autoMemoryEnabled": false}' \
   --permission-mode acceptEdits \
@@ -226,42 +252,63 @@ describe('課題A：時間割フォームの件数上限', () => {
 | `modelUsage.<モデル名>.cacheReadInputTokens` | キャッシュ読み取りの入力 |
 | `modelUsage.<モデル名>.outputTokens` | 出力 |
 | `usage` | 同じ4項目だが、メインの会話だけ（サブエージェントを含まない） |
-| `total_cost_usd` | 推定料金（実際の請求額ではない） |
+| `total_cost_usd` | 推定費用（ドル。実際の請求額ではない） |
+| `num_turns` | 会話のやり取りの回数 |
+| `duration_ms` | 実行時間（ミリ秒） |
+| `is_error` | 実行がエラーで終わったか。`subtype` が `success` でも `true` のことがある（下記） |
 
 - **記録には `modelUsage` を全モデル分合計した値を使う。** `usage` はサブエージェントの分を含まないため、サブエージェントが動くと少なく出る。
-- 所要時間は `$RUN.start.txt` と `$RUN.end.txt` の差で記録する。JSONに `duration_ms` があれば、メモ欄に併記する。
+- 所要時間は `$RUN.start.txt` と `$RUN.end.txt` の差で記録し、`duration_ms` をメモ欄に併記する。
+- `is_error` が `true` の回は無効とし、メモ欄に `result` の内容を書いてやり直す。作業用のクラウド環境で試したとき、認証エラーでも `subtype` は `success`、`is_error` は `true` だった（2026-12-16）。
+- 上の項目名（`modelUsage`、`usage`、`num_turns`、`duration_ms`、`total_cost_usd`、`is_error`、`permission_denials`）がJSONの一番上にあることは、作業用のクラウド環境の Claude Code 2.1.348 で確認した。`modelUsage` の中の項目名は、その時は空だったため未確認（公式ドキュメントの記載による）。
 - JSONに項目がない場合や、実行が異常終了して値が0の場合（公式ドキュメントでは、異常終了時は値が0になることがあるとされる）は「不明」と書く。
 
 集計のコマンド（`jq` を使う）：
 
 ```sh
-jq '[.modelUsage[]] | {
-  input: (map(.inputTokens) | add),
-  cache_creation: (map(.cacheCreationInputTokens) | add),
-  cache_read: (map(.cacheReadInputTokens) | add),
-  output: (map(.outputTokens) | add)
-}' ../$RUN.json
+jq '{
+  models: (.modelUsage | keys),
+  input: ([.modelUsage[].inputTokens] | add),
+  cache_creation: ([.modelUsage[].cacheCreationInputTokens] | add),
+  cache_read: ([.modelUsage[].cacheReadInputTokens] | add),
+  output: ([.modelUsage[].outputTokens] | add),
+  num_turns, total_cost_usd, duration_ms, is_error,
+  permission_denials: (.permission_denials | length)
+} | .input_total = (.input + .cache_creation + .cache_read)' ../$RUN.json
 ```
 
 ### キャッシュについての注意
 
 前の回でキャッシュされた内容（システムプロンプトや CLAUDE.md など）が、次の回で「キャッシュ読み取り」になることがある。Claude のサブスクリプションでは、キャッシュの有効期間が1時間になる場合があると公式ドキュメントに書かれている。そのため、1回目と2・3回目でキャッシュ作成と読み取りの内訳が変わりうる。
 
-- 内訳とは別に、**入力＋キャッシュ作成＋キャッシュ読み取りの合計**（モデルが読んだ入力の総量）も記録する。読む資料の量の比較には、この合計を使う案（design.md の質問Q8）。
+- そのため、**比較の中心は入力＋キャッシュ作成＋キャッシュ読み取りの合計**（記録表の「入力の合計」）とし、各条件の3回の中央値で比べる（2026-12-16決定、design.md 6.2）。
+- 内訳・出力トークン・`num_turns`・推定費用・テストの合否も毎回記録する。
 
 ## 7. 記録表
 
-| 回 | 日付 | コミット | 資料の構成 | モデル | 強さ | Claude Code | 入力 | キャッシュ作成 | キャッシュ読み取り | 入力の合計 | 出力 | 所要時間 | テスト結果 | 人が直した回数 | メモ |
-| --- | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | --- |
-| 前-1 | 未実施 | 未実施 | 再構成前 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
-| 前-2 | 未実施 | 未実施 | 再構成前 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
-| 前-3 | 未実施 | 未実施 | 再構成前 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
-| 後-1 | 未実施 | 未実施 | 再構成後 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
-| 後-2 | 未実施 | 未実施 | 再構成後 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
-| 後-3 | 未実施 | 未実施 | 再構成後 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
+| 回 | 日付 | コミット | 資料の構成 | モデル | 強さ | Claude Code | 入力の合計（比較の中心） | 入力 | キャッシュ作成 | キャッシュ読み取り | 出力 | num_turns | 推定費用（USD） | 所要時間 | テスト結果 | 人が直した回数 | メモ |
+| --- | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | --- |
+| 前-1 | 未実施 | 未実施 | 再構成前 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
+| 前-2 | 未実施 | 未実施 | 再構成前 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
+| 前-3 | 未実施 | 未実施 | 再構成前 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
+| 後-1 | 未実施 | 未実施 | 再構成後 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
+| 後-2 | 未実施 | 未実施 | 再構成後 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
+| 後-3 | 未実施 | 未実施 | 再構成後 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
 
 - 確認できなかった項目は「不明」と書く（0や推定値を入れない）。
+- 「モデル」は `modelUsage` に実際に出たモデル名を書く（指定した名前ではなく）。
 - 比べるときは各条件の3回の中央値を使う。
+
+### 比較の表（計測後に記入）
+
+| 項目 | 再構成前（中央値） | 再構成後（中央値） | 差 |
+| --- | ---: | ---: | ---: |
+| 入力の合計（比較の中心） | 未実施 | 未実施 | 未実施 |
+| 出力 | 未実施 | 未実施 | 未実施 |
+| num_turns | 未実施 | 未実施 | 未実施 |
+| 推定費用（USD） | 未実施 | 未実施 | 未実施 |
+| テストの合格数（3回中） | 未実施 | 未実施 | — |
+| 人が直した回数（3回の合計） | 未実施 | 未実施 | — |
 
 ## 8. 確認した資料
 

@@ -5,7 +5,7 @@
 ## まず読むもの
 
 1. `docs/LifeSync_design_spec_v0.1.md`（現時点の仕様の正本）
-2. `README.md` と `docs/decisions.md`（後者はLS-01で作成予定）
+2. `README.md` と `docs/decisions.md`
 3. 現在作業しているGitHub Issueとその依存Issue
 4. 対象部分の既存コードとテスト
 

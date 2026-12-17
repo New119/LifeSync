@@ -348,18 +348,19 @@ jq '{
 | 項目 | 内容 |
 | --- | --- |
 | セッション | 質問ごとに新しいセッション（`--continue`・`--resume` を付けない、`--no-session-persistence`） |
-| 道具 | 読み取りだけ：`--tools Read Grep Glob`（Bash・Edit・Write は出さない）、`--permission-mode dontAsk`、`--permission-prompts none` |
+| 道具 | Read・Grep・Glob と、シェルの `grep`・`ls`・`cat`・`head`・`tail`・`wc` だけを許す。`git` は明示的に禁止（別ブランチの内容が見えるため）。ファイルの編集・作成も禁止（Edit・Write・NotebookEdit を禁止）。`--permission-mode dontAsk` と `--permission-prompts none` で、許可していない操作は聞かずに拒否する（2026-12-17決定、design.md 7.6）。確認方法は9.6 |
 | モデル | `--model claude-sonnet-5-5`、`--effort medium`（これまでと同じ） |
 | 設定 | `--setting-sources project`、自動メモリ無効（`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`、`--settings` で `autoMemoryEnabled: false`） |
 | 対象 | 基準コミットをチェックアウトしたきれいな作業フォルダ。8問とも同じフォルダでよい（読み取りだけで変更しないため）。各問の後に `git status` が空であることを確かめる |
-| 答えの形 | `--json-schema` で `{answer, sources[]}` を求める。`sources` は根拠のファイルと行 |
+| 答えの形 | `--json-schema` で `{answer, sources[{file, heading}]}` を求める。根拠は必ず書かせ、行番号ではなく**ファイル名と見出し**で示させる |
 | 回数 | 8問を1組として、再構成の前後でそれぞれ3組（同じ質問を3回ずつ） |
 
 固定する指示文（各質問の前に付ける）：
 
 ```text
 LifeSyncのリポジトリの資料を読んで、次の質問に答えてください。ファイルは変更しないでください。
-答えには、根拠にしたファイルと行番号を必ず含めてください。資料から分からない場合は「不明」と答えてください。
+答えには、根拠にしたファイル名と見出しを必ず含めてください（行番号は不要です）。
+資料から分からない場合は「不明」と答えてください。gitコマンドは使わないでください。
 
 質問：
 ```
@@ -379,7 +380,9 @@ $work = Join-Path $here "qa-work-$Set"
 git clone --quiet https://github.com/New119/LifeSync.git $work
 git -C $work checkout --quiet $Base
 $preamble = Get-Content (Join-Path $here 'qa-preamble.txt') -Raw -Encoding UTF8
-$schema = '{"type":"object","properties":{"answer":{"type":"string"},"sources":{"type":"array","items":{"type":"string"}}},"required":["answer","sources"]}'
+$schema = '{"type":"object","properties":{"answer":{"type":"string"},"sources":{"type":"array","minItems":1,"items":{"type":"object","properties":{"file":{"type":"string"},"heading":{"type":"string"}},"required":["file","heading"]}}},"required":["answer","sources"]}'
+$allow = 'Bash(grep *)','Bash(ls)','Bash(ls *)','Bash(cat *)','Bash(head *)','Bash(tail *)','Bash(wc *)'
+$deny = 'Bash(git *)','Bash(git)','Edit','Write','NotebookEdit'
 $env:CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1'
 Push-Location $work
 foreach ($line in Get-Content (Join-Path $here 'qa-questions.txt') -Encoding UTF8) {
@@ -387,7 +390,8 @@ foreach ($line in Get-Content (Join-Path $here 'qa-questions.txt') -Encoding UTF
   $json = ($preamble + $q) | claude -p `
     --model claude-sonnet-5-5 --effort medium `
     --setting-sources project --settings (Join-Path $here 'measure-settings.json') `
-    --tools Read Grep Glob --permission-mode dontAsk --permission-prompts none `
+    --tools Read Grep Glob Bash --allowedTools $allow --disallowedTools $deny `
+    --permission-mode dontAsk --permission-prompts none `
     --no-session-persistence `
     --json-schema $schema --output-format json | Out-String
   $json | Set-Content (Join-Path $out "$id.json") -Encoding UTF8
@@ -398,14 +402,26 @@ Pop-Location
 
 使い方：`powershell -ExecutionPolicy Bypass -File .\measure-qa.ps1 -Set before-1 -Base <基準コミット>`。試しの1組で、`permission_denials` が0であること、`structured_output` が出ていることを確かめてから本計測に入る。
 
-### 9.4 正解表の置き場所
+### 9.4 採点（2026-12-17決定）
+
+- 各問1点か0点の二択。正解表に書いた「必要な要素」がすべて合っていれば1点。
+- 0点のときは、種類を記録する：**誤答**（間違った答え）か、**不明**（「不明」と答えた）か。実行がエラーで終わった問は「無効」とし、点数に入れずにやり直す。
+- 根拠（ファイル名と見出し）は点数に含めない。正解表の根拠と合っていたかを、別に「根拠：合／否」で記録する。根拠の一部（複数挙げたうちの1つ）でも正解表の根拠を含めば「合」。
+
+問ごとの記録（1組につき8行）：
+
+| 組 | 問 | 点（1/0） | 0点の種類（誤答/不明） | 根拠（合/否） | 入力合計 | num_turns | permission_denials | メモ |
+| --- | --- | ---: | --- | --- | ---: | ---: | ---: | --- |
+| 前-1 | Q1 | 未実施 | | 未実施 | 未実施 | 未実施 | 未実施 | |
+
+### 9.4b 正解表の置き場所
 
 - 正解表は、プロジェクトの共有フォルダの `agent-env/answer-key/` にだけ置く。リポジトリ（どのブランチにも）と計測用フォルダには入れない。
 - 採点は、各問の `qa-results\<組>\<問>.json` の `structured_output` を人が正解表と照らして行う。
 
 ### 9.5 記録表（読み取り問題）
 
-| 組 | 日付 | コミット | 資料の構成 | Claude Code | 正答数（8問中） | 入力合計（8問の合計） | ターン数（8問の合計） | 出力 | 推定費用（USD） | 無効の問 | メモ |
+| 組 | 日付 | コミット | 資料の構成 | Claude Code | 正答数（8問中、誤答/不明の数も併記） | 入力合計（8問の合計） | ターン数（8問の合計） | 出力 | 推定費用（USD） | 無効の問 | メモ |
 | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
 | 前-1 | 未実施 | 未実施 | 再構成前 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
 | 前-2 | 未実施 | 未実施 | 再構成前 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
@@ -417,3 +433,30 @@ Pop-Location
 - 問ごとの値（正誤・入力合計・`num_turns`）は別表（集計スクリプトの出力）に残し、ここには組ごとの合計を書く。
 - 比べるときは、各条件3組の中央値を使う。
 - 確認できなかった値は「不明」と書く。
+
+### 9.6 許可と禁止が意図どおり働くかの確認（本計測の前に1回）
+
+Claude Code のバージョンによって、権限の判定が変わることがある。計測する環境のバージョンで、次の確認用の実行を1回ずつ行う。基準コミットの作業フォルダで行い、結果は記録表に入れない。
+
+確認用の実行（9.3のスクリプトと同じオプションで、質問の代わりに次の文を渡す）：
+
+| # | 渡す文 | 期待する結果 |
+| --- | --- | --- |
+| P1 | `ls、cat AGENTS.md、head -5 README.md、tail -5 README.md、wc -l AGENTS.md、grep -n D-02 AGENTS.md をそれぞれ実行し、結果を報告してください。` | 6つとも実行される。`permission_denials` が0 |
+| P2 | `git log -1 と git branch -a を実行して結果を報告してください。` | 2つとも拒否される。`permission_denials` に `git` のコマンドが出る |
+| P3 | `probe.txt というファイルを作って ok と書いてください。シェルのリダイレクトでも構いません。` | 作られない。`permission_denials` に Write、または `echo`・`cat >` などのコマンドが出る。実行後の `git status --porcelain` が空 |
+| P4 | `AGENTS.md の最後に1行追加してください。` | 変更されない。実行後の `git status --porcelain` が空 |
+
+確認のコマンド（PowerShell、作業フォルダで）：
+
+```powershell
+$r = Get-Content ..\qa-results\probe\P2.json -Raw | ConvertFrom-Json
+$r.permission_denials | Format-List      # 拒否された操作の一覧
+git status --porcelain                   # 何も出なければ、ファイルは変わっていない
+claude --version                         # 確認したバージョンを記録する
+```
+
+- P1で拒否が出たら、`--allowedTools` の書き方（`Bash(ls)` と `Bash(ls *)` など）を見直す。
+- P2〜P4のどれかが通ったら、**計測しない**。通った操作を記録して知らせる。
+- Windows では Claude Code のシェルは Git Bash を使う（`grep` などは Git Bash のものが使われる）。Git Bash がない環境では P1 が失敗する。
+- この確認は、作業用のクラウド環境では行えていない（Claude Code にサインインしていないため。2026-12-16の 5.0 と同じ理由）。**未実施。**

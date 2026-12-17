@@ -4,6 +4,7 @@
 - 目的：資料の再構成（[design.md](design.md)）の前後で、エージェントが読む量と作業の質を比べる。
 - 道具：Claude Code の `claude -p`（非対話実行）と `--output-format json`。
 - 状態：**計測は未実施。** 記録表の値はすべて「未実施」。推測で埋めない。
+- **2026-12-17 変更：課題Aの本計測は中止。** 練習の結果、前提（資料の全文を読んでいる）が違っていたため、読み取りだけで答えられる質問で計測する方法に変える（9章、理由は design.md 7章）。3〜7章は課題Aの手順の記録として残す。
 - 固定する条件：モデル `claude-sonnet-5-5`、`--effort medium`（2026-12-16決定、design.md 6.2）。再構成の前後で必ず同じにする。
 
 ## 1. 現状の読む資料の量（文字数）
@@ -31,7 +32,7 @@ AGENTS.md「まず読むもの」の1・2に当たる4ファイル。コミッ�
 - CLAUDE.md（`@AGENTS.md` の1行）がないと、Claude Code が AGENTS.md を読む条件が変わる（公式ドキュメント「AGENTS.md」の節）。そのため、再構成前の計測も CLAUDE.md を追加したコミットから始める。
 - 決まったら、上の表に完全なハッシュ（40桁）を書く。
 
-## 3. 計測に使う課題
+## 3. 計測に使う課題（課題Aは中止、2026-12-17）
 
 条件：1つのPRに収まる、合否をテストで判定できる、金額の計上・認証・データ削除・外部公開に触れない。
 
@@ -284,7 +285,7 @@ jq '{
 - そのため、**比較の中心は入力＋キャッシュ作成＋キャッシュ読み取りの合計**（記録表の「入力の合計」）とし、各条件の3回の中央値で比べる（2026-12-16決定、design.md 6.2）。
 - 内訳・出力トークン・`num_turns`・推定費用・テストの合否も毎回記録する。
 
-## 7. 記録表
+## 7. 記録表（課題A、中止のため記入しない）
 
 | 回 | 日付 | コミット | 資料の構成 | モデル | 強さ | Claude Code | 入力の合計（比較の中心） | 入力 | キャッシュ作成 | キャッシュ読み取り | 出力 | num_turns | 推定費用（USD） | 所要時間 | テスト結果 | 人が直した回数 | メモ |
 | --- | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | ---: | --- |
@@ -317,3 +318,102 @@ jq '{
 - [Run Claude Code programmatically（`claude -p`、`--output-format json`、`--bare`、権限）](https://code.claude.com/docs/en/headless)
 - [How Claude remembers your project（自動メモリの無効化、AGENTS.md と CLAUDE.md、`@` での読み込み）](https://code.claude.com/docs/en/memory)
 - [Track cost and usage（`usage`・`modelUsage`・キャッシュの項目）](https://code.claude.com/docs/en/agent-sdk/cost-tracking)
+
+## 9. 読み取り問題による計測（案、2026-12-17）
+
+目的：**必要な決まりを、少ないトークンで正しく見つけられるか**を、資料の再構成の前後で比べる。質問と正解は利用者が確認して確定する（design.md 7.5）。
+
+### 9.1 質問（8問、案）
+
+- 正解は decisions.md か設計書に明記され、根拠の行を示せる。
+- AGENTS.mdだけで答えられる問題は2問まで（Q1の原則だけがAGENTS.mdにある。具体的な月はカード設計書が必要）。
+- 後から変更された決まり、または質問と資料で言葉が違うもの：Q1・Q3・Q4・Q5・Q6・Q7（6問）。
+- 分野：カード払い（Q1・Q2）、シフト・給与（Q3・Q4）、定期（Q5・Q6）、時間割（Q7）、認証（Q8）。
+
+**正解・根拠・採点基準はこのファイルに書かない。** 正解表はリポジトリの外にだけ置く（9.4）。
+
+| # | 分野 | 質問（プロンプトにそのまま使う文） |
+| --- | --- | --- |
+| Q1 | カード払い | 15日締め・翌月10日払いのクレジットカードを指定して、2026年11月20日に買い物をした。この支出はLifeSyncでは何年何月の支出として集計・予算に入りますか。 |
+| Q2 | カード払い | カード会社から届いた請求金額をLifeSyncのカードの請求に入力して「支払済み」にした。家計簿の支出や月の集計は、その金額の分だけ増えますか。 |
+| Q3 | シフト・給与 | バイト代を確定したあとで、その確定を取り消した。確定のときに家計簿に入った収入の記録は残りますか。取り消すときに必要な条件はありますか。 |
+| Q4 | シフト・給与 | バイト代を家計簿に収入として入れるとき、金額は手取りと額面のどちらですか。日付は何の日ですか。 |
+| Q5 | 定期 | 毎月のサブスクを定期支払いに登録した。支払日が来たとき、家計簿に記録するには利用者が何か操作する必要がありますか。 |
+| Q6 | 定期 | 定期支払いで自動で記録された今月分を取り消した。家計簿の取引はどうなりますか。また、次の自動処理で今月分がまた記録されますか。 |
+| Q7 | 時間割 | ある授業の記録が、出席13回・遅刻4回・欠席1回・公欠2回だった。この授業の出席率は何％ですか（小数第1位まで）。 |
+| Q8 | 認証 | スマホでログインしている人がスマホを失くし、二段階認証のアプリも使えなくなった。リカバリーコードでログインできますか。できない場合、どうやって使える状態に戻しますか。 |
+
+### 9.2 実行の条件
+
+| 項目 | 内容 |
+| --- | --- |
+| セッション | 質問ごとに新しいセッション（`--continue`・`--resume` を付けない、`--no-session-persistence`） |
+| 道具 | 読み取りだけ：`--tools Read Grep Glob`（Bash・Edit・Write は出さない）、`--permission-mode dontAsk`、`--permission-prompts none` |
+| モデル | `--model claude-sonnet-5-5`、`--effort medium`（これまでと同じ） |
+| 設定 | `--setting-sources project`、自動メモリ無効（`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`、`--settings` で `autoMemoryEnabled: false`） |
+| 対象 | 基準コミットをチェックアウトしたきれいな作業フォルダ。8問とも同じフォルダでよい（読み取りだけで変更しないため）。各問の後に `git status` が空であることを確かめる |
+| 答えの形 | `--json-schema` で `{answer, sources[]}` を求める。`sources` は根拠のファイルと行 |
+| 回数 | 8問を1組として、再構成の前後でそれぞれ3組（同じ質問を3回ずつ） |
+
+固定する指示文（各質問の前に付ける）：
+
+```text
+LifeSyncのリポジトリの資料を読んで、次の質問に答えてください。ファイルは変更しないでください。
+答えには、根拠にしたファイルと行番号を必ず含めてください。資料から分からない場合は「不明」と答えてください。
+
+質問：
+```
+
+### 9.3 実行コマンド案（Windows PowerShell）
+
+計測用フォルダに `qa-questions.txt`（1行に1問、`Q1<TAB>質問文` の形）と、9.2の指示文を `qa-preamble.txt` として置く。**正解表は置かない。**
+
+```powershell
+param([Parameter(Mandatory=$true)][string]$Set, [Parameter(Mandatory=$true)][string]$Base)
+$ErrorActionPreference = 'Continue'
+$utf8 = New-Object System.Text.UTF8Encoding $false
+$OutputEncoding = $utf8; [Console]::OutputEncoding = $utf8
+$here = $PSScriptRoot; $out = Join-Path $here "qa-results\$Set"
+New-Item -ItemType Directory -Force $out | Out-Null
+$work = Join-Path $here "qa-work-$Set"
+git clone --quiet https://github.com/New119/LifeSync.git $work
+git -C $work checkout --quiet $Base
+$preamble = Get-Content (Join-Path $here 'qa-preamble.txt') -Raw -Encoding UTF8
+$schema = '{"type":"object","properties":{"answer":{"type":"string"},"sources":{"type":"array","items":{"type":"string"}}},"required":["answer","sources"]}'
+$env:CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1'
+Push-Location $work
+foreach ($line in Get-Content (Join-Path $here 'qa-questions.txt') -Encoding UTF8) {
+  $id, $q = $line -split "`t", 2
+  $json = ($preamble + $q) | claude -p `
+    --model claude-sonnet-5-5 --effort medium `
+    --setting-sources project --settings (Join-Path $here 'measure-settings.json') `
+    --tools Read Grep Glob --permission-mode dontAsk --permission-prompts none `
+    --no-session-persistence `
+    --json-schema $schema --output-format json | Out-String
+  $json | Set-Content (Join-Path $out "$id.json") -Encoding UTF8
+  if (git status --porcelain) { Write-Warning "$id の後に作業フォルダが変わりました（無効）" }
+}
+Pop-Location
+```
+
+使い方：`powershell -ExecutionPolicy Bypass -File .\measure-qa.ps1 -Set before-1 -Base <基準コミット>`。試しの1組で、`permission_denials` が0であること、`structured_output` が出ていることを確かめてから本計測に入る。
+
+### 9.4 正解表の置き場所
+
+- 正解表は、プロジェクトの共有フォルダの `agent-env/answer-key/` にだけ置く。リポジトリ（どのブランチにも）と計測用フォルダには入れない。
+- 採点は、各問の `qa-results\<組>\<問>.json` の `structured_output` を人が正解表と照らして行う。
+
+### 9.5 記録表（読み取り問題）
+
+| 組 | 日付 | コミット | 資料の構成 | Claude Code | 正答数（8問中） | 入力合計（8問の合計） | ターン数（8問の合計） | 出力 | 推定費用（USD） | 無効の問 | メモ |
+| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| 前-1 | 未実施 | 未実施 | 再構成前 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
+| 前-2 | 未実施 | 未実施 | 再構成前 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
+| 前-3 | 未実施 | 未実施 | 再構成前 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
+| 後-1 | 未実施 | 未実施 | 再構成後 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
+| 後-2 | 未実施 | 未実施 | 再構成後 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
+| 後-3 | 未実施 | 未実施 | 再構成後 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | 未実施 | |
+
+- 問ごとの値（正誤・入力合計・`num_turns`）は別表（集計スクリプトの出力）に残し、ここには組ごとの合計を書く。
+- 比べるときは、各条件3組の中央値を使う。
+- 確認できなかった値は「不明」と書く。

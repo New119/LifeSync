@@ -286,3 +286,31 @@ AGENTS.mdの索引（作業内容 → 読む箇所）と「迷ったとき」の
 ### 8.7 正解の語句の混入確認
 
 2026-12-18、利用者が、push済みの `claude/project-thread-tvk65a`（87285fb）の `docs/agent-env/` 全体に対して、正解にだけ出る10語句を検索し、すべて0件だった（ヒットは質問文とフォルダ名・用語だけ）。語句そのものはリポジトリに書かない。この8章を足した最終ブランチへの確認は、利用者が改めて行う。
+
+## 9. Issueラベルでskillを動かすGitHub Actions（2026-12-18、PR #74）
+
+### 9.1 目的と設計の理由
+
+Issueに `claude-plan` ラベルを付けるだけで、skill `lifesync-issue-start` の作業前チェックリストがIssueのコメントに出るようにする。着手前の整理を、PCの前にいなくても始められる。公式の `anthropics/claude-code-action` を使い、自作の連携は書かない（認証・権限確認を任せられるため）。workflowは `.github/workflows/claude-issue-plan.yml`。
+
+### 9.2 動作
+
+- 起動：`issues` の `labeled` で、ラベル名が `claude-plan`、かつ操作した人が `New119` のときだけ。
+- 実行：`/lifesync-issue-start <Issue番号>` を実行し、チェックリストを `gh issue comment` で1回コメントする。
+- 認証：`secrets.CLAUDE_CODE_OAUTH_TOKEN`（`claude setup-token` で作る）。モデルは `claude-sonnet-5-5`。
+
+### 9.3 安全のための制限
+
+| 制限 | 理由 |
+| --- | --- |
+| 許可するツールは `Read`・`Grep`・`Glob`・`Skill`・`gh issue view`・`gh issue list`・`gh issue comment` だけ | 計画作成に必要な最小限。編集・commit・push・PR作成をさせない。`Skill` はskillの呼び出しに必要 |
+| 権限は `contents: read`、`issues: write`、`id-token: write` | コードを書き換える権限を持たせない。`id-token` はactionのOIDC取得に必須 |
+| `--max-turns 20`、`timeout-minutes: 10`、`concurrency` で1件ずつ | 暴走・費用・使用量の上限 |
+| ラベル名と操作した人の条件 | 他の人のラベル操作では動かさない。actionも書き込み権限のない人では動かない |
+| プロンプトでIssueの本文・コメントを外部入力として扱う | 本文に書かれた指示で動作を変えさせない（プロンプトインジェクション対策）。他人のIssueでも、ラベルを付ける前に内容を確認する |
+| actionをコミットSHAに固定、`persist-credentials: false` | actionの差し替えとトークンの残留を防ぐ |
+| `.env`・DB・実データを読まない（プロンプトとskillの両方） | 秘密情報をIssueコメントに出さない |
+
+### 9.4 検証状況
+
+**試運転は未実施。** issuesイベントのworkflowはmainにあるものだけが動くため、PR #74とskillのPR #72をmergeし、利用者が準備（GitHub Appのインストール、トークン作成、シークレット登録、`claude-plan` ラベル作成）を終えた後でないと実行できない。未確認の点：slashコマンド形式でのskill起動、`--allowedTools` が編集を拒否すること、`--max-turns 20` で足りること。

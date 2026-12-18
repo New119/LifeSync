@@ -313,4 +313,24 @@ Issueに `claude-plan` ラベルを付けるだけで、skill `lifesync-issue-st
 
 ### 9.4 検証状況
 
-**試運転は未実施。** issuesイベントのworkflowはmainにあるものだけが動くため、PR #74とskillのPR #72をmergeし、利用者が準備（GitHub Appのインストール、トークン作成、シークレット登録、`claude-plan` ラベル作成）を終えた後でないと実行できない。未確認の点：slashコマンド形式でのskill起動、`--allowedTools` が編集を拒否すること、`--max-turns 20` で足りること。
+**試運転は成功**（2026-12-18、利用者が実施）。Issue #76 に `claude-plan` ラベルを付けると、workflowが実行され、作業前チェックリストがIssueにコメントされた。コード変更・commit・push・PR作成はなく、承認待ちで止まった。
+
+確かめられたこと：
+
+- skillのslashコマンド（`/lifesync-issue-start <Issue番号>`）での起動
+- `gh issue comment` でのコメント投稿
+- 20ターン・10分以内での完了
+
+Actionsの実行ログ（実行ID 50247708990）から読み取れた値：
+
+| 項目 | 値 |
+| --- | --- |
+| 結果 | success（`is_error: false`） |
+| ターン数 | 9（上限20） |
+| Claudeの実行時間 | 約43秒（`duration_ms` 43,025） |
+| ジョブ全体の時間 | 約67秒（上限10分） |
+| 推定費用 | 0.173679米ドル（ログの `total_cost_usd`） |
+
+推定費用はClaude Codeが計算した見積もりで、実際の請求額や、OAuthトークン（サブスクリプション）の使用量枠の消費量とは一致しない。試行は1回のみで、Issueの内容によってターン数・費用は変わる。
+
+まだ確かめていないこと：`--allowedTools` がファイル編集を拒否すること（編集を試みる入力での確認は未実施）、本文に指示を含むIssueでの挙動、ラベルを `New119` 以外が付けた場合に動かないこと。

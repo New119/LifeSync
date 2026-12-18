@@ -236,3 +236,44 @@ AGENTS.mdの「まず読むもの」に従い、エージェントは作業の�
 - 作業用ブランチ（`claude/project-thread-tvk65a`、`docs/agent-env/` を含む）は、**改善後の計測が終わるまで main に入れない。** 理由：`docs/agent-env/` には8問の質問文（measurement.md 9.1、`qa/questions.tsv`）があり、main に入ると計測の対象になる資料と同じ場所に置かれてしまうため。質問文はこのブランチではそのまま残す。
 - 資料の再構成は、**main から別のブランチを切り、`docs/agent-env/` を含めない PR** にする。改善後の計測は、その PR をマージした後の main のコミットを基準にする。
 - Claude の回答の全文と採点のメモは、正解表と同じ共有フォルダ（`agent-env/answer-key/`、回答は `answer-key/results/`）にだけ置く。リポジトリと計測用フォルダには入れない。利用者の PC の `~/lifesync-qa/results/` は消さずに残す。
+
+## 8. Claude Code skill `lifesync-issue-start`（2026-12-18）
+
+### 8.1 作った理由
+
+作業の着手前に「どの資料のどの節を読むか」を毎回同じ手順で決められるようにするため。資料を全文読むと読む量が増えるので、読む範囲を絞る手順を、人の記憶ではなくskillとして固定した。
+
+### 8.2 索引の手順化
+
+AGENTS.mdの索引（作業内容 → 読む箇所。現時点は2.2の案）を使って、必要な資料の該当節だけを読む運用を、skillの手順にした。再現できる点は次のとおり。
+
+- 資料の全文読みを禁止し、資料ごとに「読む節と理由」を出させる。
+- 迷ったときは、全文を読まず6.2の手順（検索、該当箇所だけ読む、分からなければ質問）に従わせる。
+- 金額の計上・認証・データ削除・外部公開・DBマイグレーション・API契約変更に触れるときは、`docs/decisions/` の該当ファイル（分割前は `docs/decisions.md` の該当節）を必ず読む対象に入れる。
+- コードやテスト候補は「確認済み」と「推測」を分けて書く。
+- 出力は固定の見出しのチェックリストで、承認前はコード変更・commit・push・PR作成をしない。
+
+AGENTS.mdに索引がまだ無い間は、skillが本書2.2の表（案）を代わりに使い、その旨を明記する。8問の読み取り問題に合わせた記述は入れていない（7.7の注意に沿う）。
+
+配置：`.claude/skills/lifesync-issue-start/SKILL.md`
+
+### 8.3 使い方
+
+```
+/lifesync-issue-start <Issue番号または作業内容>
+例：/lifesync-issue-start カード払いの計上ルールを変更する
+```
+
+### 8.4 検証結果（2026-12-18）
+
+- SKILL.mdのfrontmatter（`name`・`description`・`argument-hint`・`allowed-tools`）と見出し構成を目視で確認した。`git diff --check` は問題なし。
+- 試運転は**未成功**。skillを作成したセッションでは `lifesync-issue-start` が認識されず（Skillツールが「Unknown skill」を返した）、実行できなかった。Claude Codeを再起動した新しいセッションで、次のプロンプトを実行して確認する：`/lifesync-issue-start カード払いの計上ルールを変更する`。期待する結果：コードを変更せず、8.2の見出しのチェックリストが出る。カード払いの計上なので、`D-02` など `docs/decisions.md` の該当節が読む対象に入る。
+- 全体のテストスイートは、コードを変更していないため**未実施**。
+
+### 8.5 追加トークン計測
+
+**未実施。** プラグイン化・GitHub Actions連携も今回は行わない。
+
+### 8.6 ブランチ
+
+`docs/agent-env/` は7.8のとおりmainに入れない。そのため、このskillは作業用ブランチ `claude/project-thread-tvk65a` から切った `feat/agent-skill-issue-start` で作り、PRの向き先もその作業用ブランチにする（mainではない）。

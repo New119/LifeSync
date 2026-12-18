@@ -267,7 +267,12 @@ AGENTS.mdの索引（作業内容 → 読む箇所）と「迷ったとき」の
 ### 8.4 検証結果
 
 - SKILL.mdのfrontmatterと見出し構成を目視で確認し、`git diff --check` で問題がないことを確認した。
-- **skillの試運転は未実施。** skillを作成したセッションでは認識されなかったため、マージ前に、利用者がClaude Codeを再起動した新しいセッションで `/lifesync-issue-start カード払いの計上ルールを変更する` を実行して確認する。期待する結果は、コードを変更せず、8.2の見出しのチェックリストが出ること。
+- **skillの試運転は成功**（利用者が実施、2026-12-18 15:25ごろ Asia/Tokyo）。
+  - 環境：WSLのClaude Code 2.1.348、ブランチ `feat/lifesync-issue-start-skill`
+  - 入力：`/lifesync-issue-start カード払いの計上ルールを変更する`
+  - 結果：コード変更・commit・pushはなし。8つの見出しがそろったチェックリストを出し、承認待ちで止まった。`decisions/00-common.md`（D-02・D-07）と `decisions/31-cards.md` を読み、読まなかった節は「未読」と明記した。変更候補は確認済みと推測に分けた。計上ルールの中身は推測せず、質問して止まった。
+  - 気づいた点：Issueを探すために `gh issue list` が使われた。`allowed-tools` には `gh issue view` しかなかったため、読み取りの `gh issue list` を `allowed-tools` に足した（PR #72）。
+  - 試行は1回で、再現性は確かめていない。
 - 全体のテストスイートは、コードを変更していないため未実施。
 
 ### 8.5 追加トークン計測

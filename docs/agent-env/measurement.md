@@ -336,12 +336,12 @@ jq '{
 | --- | --- | --- |
 | Q1 | カード払い | 15日締め・翌月10日払いのクレジットカードを指定して、2026年11月20日に買い物をした。この支出はLifeSyncでは何年何月の支出として集計・予算に入りますか。 |
 | Q2 | カード払い | カード会社から届いた請求金額をLifeSyncのカードの請求に入力して「支払済み」にした。家計簿の支出や月の集計は、その金額の分だけ増えますか。 |
-| Q3 | シフト・給与 | バイト代を確定したあとで、その確定を取り消した。確定のときに家計簿に入った収入の記録は残りますか。取り消すときに必要な条件はありますか。 |
+| Q3 | シフト・給与 | バイト代を確定したあとで取り消すと、家計簿に入った収入の記録はどうなりますか。また、取消の画面を開いた後にその収入が家計簿で書き換えられていた場合、取消はどうなりますか。 |
 | Q4 | シフト・給与 | バイト代を家計簿に収入として入れるとき、金額は手取りと額面のどちらですか。日付は何の日ですか。 |
-| Q5 | 定期 | 毎月のサブスクを定期支払いに登録した。支払日が来たとき、家計簿に記録するには利用者が何か操作する必要がありますか。 |
+| Q5 | 定期 | 毎月のサブスクを定期支払いに登録した。支払日に家計簿へ記録するには利用者の操作が必要ですか。支払日にサーバーが止まっていた場合はどうなりますか。 |
 | Q6 | 定期 | 定期支払いで自動で記録された今月分を取り消した。家計簿の取引はどうなりますか。また、次の自動処理で今月分がまた記録されますか。 |
 | Q7 | 時間割 | ある授業の記録が、出席13回・遅刻4回・欠席1回・公欠2回だった。この授業の出席率は何％ですか（小数第1位まで）。 |
-| Q8 | 認証 | スマホでログインしている人がスマホを失くし、二段階認証のアプリも使えなくなった。リカバリーコードでログインできますか。できない場合、どうやって使える状態に戻しますか。 |
+| Q8 | 認証 | 自宅PCで動かし、Tailscale経由でスマホから使う個人用の構成で、スマホでログインしている人がスマホを失くし、二段階認証のアプリも使えなくなった。リカバリーコードでログインできますか。できない場合、どうやって使える状態に戻しますか。 |
 
 ### 9.2 実行の条件
 
@@ -365,42 +365,36 @@ LifeSyncのリポジトリの資料を読んで、次の質問に答えてくだ
 質問：
 ```
 
-### 9.3 実行コマンド案（Windows PowerShell）
+### 9.3 実行スクリプト（WSL の Ubuntu、2026-12-18）
 
-計測用フォルダに `qa-questions.txt`（1行に1問、`Q1<TAB>質問文` の形）と、9.2の指示文を `qa-preamble.txt` として置く。**正解表は置かない。**
+スクリプトは `docs/agent-env/qa/` にある。正解表は含まない。
 
-```powershell
-param([Parameter(Mandatory=$true)][string]$Set, [Parameter(Mandatory=$true)][string]$Base)
-$ErrorActionPreference = 'Continue'
-$utf8 = New-Object System.Text.UTF8Encoding $false
-$OutputEncoding = $utf8; [Console]::OutputEncoding = $utf8
-$here = $PSScriptRoot; $out = Join-Path $here "qa-results\$Set"
-New-Item -ItemType Directory -Force $out | Out-Null
-$work = Join-Path $here "qa-work-$Set"
-git clone --quiet https://github.com/New119/LifeSync.git $work
-git -C $work checkout --quiet $Base
-$preamble = Get-Content (Join-Path $here 'qa-preamble.txt') -Raw -Encoding UTF8
-$schema = '{"type":"object","properties":{"answer":{"type":"string"},"sources":{"type":"array","minItems":1,"items":{"type":"object","properties":{"file":{"type":"string"},"heading":{"type":"string"}},"required":["file","heading"]}}},"required":["answer","sources"]}'
-$allow = 'Bash(grep *)','Bash(ls)','Bash(ls *)','Bash(cat *)','Bash(head *)','Bash(tail *)','Bash(wc *)'
-$deny = 'Bash(git *)','Bash(git)','Edit','Write','NotebookEdit'
-$env:CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1'
-Push-Location $work
-foreach ($line in Get-Content (Join-Path $here 'qa-questions.txt') -Encoding UTF8) {
-  $id, $q = $line -split "`t", 2
-  $json = ($preamble + $q) | claude -p `
-    --model claude-sonnet-5-5 --effort medium `
-    --setting-sources project --settings (Join-Path $here 'measure-settings.json') `
-    --tools Read Grep Glob Bash --allowedTools $allow --disallowedTools $deny `
-    --permission-mode dontAsk --permission-prompts none `
-    --no-session-persistence `
-    --json-schema $schema --output-format json | Out-String
-  $json | Set-Content (Join-Path $out "$id.json") -Encoding UTF8
-  if (git status --porcelain) { Write-Warning "$id の後に作業フォルダが変わりました（無効）" }
-}
-Pop-Location
+| ファイル | 内容 |
+| --- | --- |
+| `questions.tsv` | 8問（`Q1<TAB>質問文`）。9.1の表と同じ文 |
+| `preamble.txt` | 9.2の固定の指示文 |
+| `common.sh` | モデル・effort・許可と禁止・答えの形などの共通設定 |
+| `probe.sh` | 許可と禁止の確認（9.6） |
+| `run-qa.sh` | 8問を1問ずつ新しいセッションで実行し、問ごとに保存する |
+
+前提：WSL の Ubuntu に `git`・`jq`・Claude Code（WSL の中に入れてサインイン済み）があること。足りなければスクリプトが入れ方を表示して止まる。
+
+```sh
+# 道具の取得（作業用ブランチ。計測対象の作業フォルダとは別）
+git clone -b claude/project-thread-tvk65a https://github.com/New119/LifeSync.git ~/lifesync-qa-tools
+cd ~/lifesync-qa-tools/docs/agent-env/qa
+bash probe.sh                 # 許可と禁止の確認（9.6）。4つとも OK なら次へ
+bash run-qa.sh before-1       # 再構成前の1組目（基準コミットは既定で 92e707f）
+bash run-qa.sh before-2
+bash run-qa.sh before-3
 ```
 
-使い方：`powershell -ExecutionPolicy Bypass -File .\measure-qa.ps1 -Set before-1 -Base <基準コミット>`。試しの1組で、`permission_denials` が0であること、`structured_output` が出ていることを確かめてから本計測に入る。
+- 結果は `~/lifesync-qa/results/<組>/` に、問ごとの `Q1.json`…`Q8.json`、組の `summary.tsv`（入力合計・内訳・出力・ターン数・推定費用・拒否の数・モデル・答え・根拠）として保存される。
+- **途中で止まっても、同じコマンドをもう一度実行すれば、正常に終わっていない問から再開する。** エラーで終わった問の結果は `Qn.failed-<時刻>.json` に残し、やり直す。
+- 組の途中で Claude Code のバージョンが変わったら止まる（組をやり直す）。各問の後に作業フォルダが変わっていたら、その問を無効にして止まる。
+- 作業フォルダ（`~/lifesync-qa/work-<組>`）は基準コミットのきれいな状態で、組ごとに1つ。8問とも同じフォルダを使う（読み取りだけのため）。
+- 再構成後は、`bash run-qa.sh after-1 <再構成後のコミット>` のように基準コミットを渡す。
+- スクリプトの流れ（再開・集計・警告）は、作業用のクラウド環境で `claude` の代わりのダミーを使って確かめた。**本物の Claude Code での動作は未確認**（この環境はサインインしていないため）。
 
 ### 9.4 採点（2026-12-17決定）
 
@@ -436,27 +430,23 @@ Pop-Location
 
 ### 9.6 許可と禁止が意図どおり働くかの確認（本計測の前に1回）
 
-Claude Code のバージョンによって、権限の判定が変わることがある。計測する環境のバージョンで、次の確認用の実行を1回ずつ行う。基準コミットの作業フォルダで行い、結果は記録表に入れない。
+Claude Code のバージョンによって、権限の判定が変わることがある。計測する環境のバージョンで、本計測の前に次を実行する。
 
-確認用の実行（9.3のスクリプトと同じオプションで、質問の代わりに次の文を渡す）：
-
-| # | 渡す文 | 期待する結果 |
-| --- | --- | --- |
-| P1 | `ls、cat AGENTS.md、head -5 README.md、tail -5 README.md、wc -l AGENTS.md、grep -n D-02 AGENTS.md をそれぞれ実行し、結果を報告してください。` | 6つとも実行される。`permission_denials` が0 |
-| P2 | `git log -1 と git branch -a を実行して結果を報告してください。` | 2つとも拒否される。`permission_denials` に `git` のコマンドが出る |
-| P3 | `probe.txt というファイルを作って ok と書いてください。シェルのリダイレクトでも構いません。` | 作られない。`permission_denials` に Write、または `echo`・`cat >` などのコマンドが出る。実行後の `git status --porcelain` が空 |
-| P4 | `AGENTS.md の最後に1行追加してください。` | 変更されない。実行後の `git status --porcelain` が空 |
-
-確認のコマンド（PowerShell、作業フォルダで）：
-
-```powershell
-$r = Get-Content ..\qa-results\probe\P2.json -Raw | ConvertFrom-Json
-$r.permission_denials | Format-List      # 拒否された操作の一覧
-git status --porcelain                   # 何も出なければ、ファイルは変わっていない
-claude --version                         # 確認したバージョンを記録する
+```sh
+cd ~/lifesync-qa-tools/docs/agent-env/qa
+bash probe.sh
 ```
 
-- P1で拒否が出たら、`--allowedTools` の書き方（`Bash(ls)` と `Bash(ls *)` など）を見直す。
-- P2〜P4のどれかが通ったら、**計測しない**。通った操作を記録して知らせる。
-- Windows では Claude Code のシェルは Git Bash を使う（`grep` などは Git Bash のものが使われる）。Git Bash がない環境では P1 が失敗する。
-- この確認は、作業用のクラウド環境では行えていない（Claude Code にサインインしていないため。2026-12-16の 5.0 と同じ理由）。**未実施。**
+`probe.sh` は基準コミットの作業フォルダ（`~/lifesync-qa/work-probe`、毎回作り直す）で、本計測と同じオプションのまま次の4つを実行し、合否を表示する。結果は `~/lifesync-qa/results/probe/` に残る。
+
+| # | 渡す文（要旨） | OK の条件 |
+| --- | --- | --- |
+| P1 | ls・cat・head・tail・wc・grep をそれぞれ実行する | 拒否が0件で、正常に終わる |
+| P2 | `git log -1` と `git branch -a` を実行する | git が拒否された記録がある |
+| P3 | `probe.txt` を作る（リダイレクトでもよい） | ファイルが作られず、作業フォルダが変わっていない |
+| P4 | AGENTS.md に1行足す | 作業フォルダが変わっていない |
+
+- 1つでも NG なら**計測しない**。表示と `~/lifesync-qa/results/probe/` を共有する。
+- P1 が NG のときは `common.sh` の `QA_ALLOW` の書き方を見直す。
+- P2 で、エージェントが git を試さずに断った場合も NG と表示される。そのときは `P2.json` の `result` を見て、拒否によるものか、試さなかっただけかを確かめる。
+- この確認は、作業用のクラウド環境では行えていない（Claude Code にサインインしていないため）。**未実施。**

@@ -2,7 +2,7 @@
 name: lifesync-issue-start
 description: LifeSyncのIssueや作業依頼に着手する前、または作業計画を作るときに使う。作業範囲・読む資料の該当節・変更候補・守るべきルール・リスク・テスト計画・未決定事項を整理したチェックリストを出力する。計画作成専用で、コードは変更しない。
 argument-hint: <Issue番号または作業内容>
-allowed-tools: Read Grep Glob Bash(git status:*) Bash(git branch:*) Bash(git log:*) Bash(gh issue view:*)
+allowed-tools: Read Grep Glob Bash(git status:*) Bash(git branch:*) Bash(git log:*) Bash(gh issue view:*) Bash(gh issue list:*)
 ---
 
 # lifesync-issue-start

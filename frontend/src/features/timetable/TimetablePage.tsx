@@ -20,6 +20,9 @@ import {
   changeYear,
   emptyForm,
   formFrom,
+  MAX_BREAKS,
+  MAX_PERIODS,
+  MAX_TERMS,
   newKey,
   schoolYearOf,
   toPayload,
@@ -269,7 +272,7 @@ function TimetableEditor({
         </div>
         <div className="timetable-actions">
           <Button
-            disabled={periods.length >= 12}
+            disabled={periods.length >= MAX_PERIODS}
             onClick={() => {
               const last = periods.at(-1)
               set({
@@ -420,7 +423,7 @@ function TimetableEditor({
           </fieldset>
         ))}
         <Button
-          disabled={form.terms.length >= 6}
+          disabled={form.terms.length >= MAX_TERMS}
           onClick={() =>
             set({
               terms: [
@@ -507,7 +510,7 @@ function TimetableEditor({
           </div>
         ))}
         <Button
-          disabled={form.breaks.length >= 60}
+          disabled={form.breaks.length >= MAX_BREAKS}
           onClick={() =>
             set({
               breaks: [

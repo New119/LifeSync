@@ -5,12 +5,18 @@ import App from '../src/App'
 import {
   changeYear,
   classesFrom,
+  cellKey,
   DEFAULT_PERIODS,
   emptyForm,
   formFrom,
+  MAX_BREAKS,
+  MAX_CLASSES,
+  MAX_PERIODS,
+  MAX_TERMS,
   schoolYearOf,
   toPayload,
   validate,
+  type TimetableForm,
 } from '../src/features/timetable/timetableForm'
 import type { Timetable } from '../src/types/timetables'
 
@@ -65,6 +71,90 @@ beforeEach(() => {
 })
 
 describe('timetableForm', () => {
+  // Fills `count` grid cells across the form's terms, each with its own class name.
+  const fillCells = (form: TimetableForm, count: number) => {
+    const slots = form.terms.flatMap((term) =>
+      [1, 2, 3, 4, 5, 6, 7].flatMap((weekday) =>
+        form.periods.map((p) => ({ term, key: cellKey(weekday, p.number) })),
+      ),
+    )
+    slots.slice(0, count).forEach(({ term, key }, index) => {
+      term.cells[key] = { name: `授業${index}`, room: '' }
+    })
+    return slots.slice(0, count)
+  }
+  const twelvePeriods = () =>
+    Array.from({ length: 12 }, (_, i) => ({
+      number: i + 1,
+      start: `${String(8 + i).padStart(2, '0')}:00`,
+      end: `${String(8 + i).padStart(2, '0')}:50`,
+    }))
+
+  it('件数の上限はAPIと同じ値', () => {
+    expect([MAX_PERIODS, MAX_TERMS, MAX_CLASSES, MAX_BREAKS]).toEqual([
+      12, 6, 120, 60,
+    ])
+  })
+
+  it('時限は12件まで通り、13件でエラーになる', () => {
+    const form = emptyForm(2026)
+    form.periods = twelvePeriods()
+    expect(validate(form)).toEqual([])
+    form.periods.push({ number: 13, start: '20:00', end: '20:50' })
+    expect(validate(form)).toEqual(['時限は12件までです（現在13件）。'])
+  })
+
+  it('授業期間は6件まで通り、7件でエラーになる', () => {
+    const form = emptyForm(2026)
+    while (form.terms.length < 6)
+      form.terms.push({
+        ...form.terms[0],
+        key: `t${form.terms.length}`,
+        cells: {},
+      })
+    expect(validate(form)).toEqual([])
+    form.terms.push({ ...form.terms[0], key: 't6', cells: {} })
+    expect(validate(form)).toEqual(['授業期間は6件までです（現在7件）。'])
+  })
+
+  it('授業は全授業期間の合計120件まで通り、121件でエラーになる', () => {
+    const form = emptyForm(2026)
+    form.periods = twelvePeriods()
+    fillCells(form, 120)
+    // Both terms hold classes, so the limit is on the total, not per term.
+    expect(form.terms.every((t) => Object.keys(t.cells).length > 0)).toBe(true)
+    expect(validate(form)).toEqual([])
+    fillCells(form, 121)
+    expect(validate(form)).toEqual([
+      '授業は全授業期間の合計で120件までです（現在121件）。',
+    ])
+  })
+
+  it('続くコマの同じ授業は1件と数える', () => {
+    const form = emptyForm(2026)
+    form.periods = twelvePeriods()
+    const slots = fillCells(form, 121)
+    // 月1限と月2限を同じ授業にすると、121コマでも授業は120件になる。
+    const [first, second] = slots
+    expect(second.key).toBe(cellKey(1, 2))
+    second.term.cells[second.key] = { ...first.term.cells[first.key] }
+    expect(validate(form)).toEqual([])
+  })
+
+  it('休みは60件まで通り、61件でエラーになる', () => {
+    const form = emptyForm(2026)
+    const holiday = (index: number) => ({
+      key: `b${index}`,
+      name: `休み${index}`,
+      start_on: '2026-08-01',
+      end_on: '2026-08-31',
+    })
+    form.breaks = Array.from({ length: 60 }, (_, i) => holiday(i))
+    expect(validate(form)).toEqual([])
+    form.breaks.push(holiday(60))
+    expect(validate(form)).toEqual(['休みは60件までです（現在61件）。'])
+  })
+
   it('同じ授業名・教室が続くコマを1つの授業にまとめる', () => {
     const cells = {
       '4-1': { name: '実験', room: '' },

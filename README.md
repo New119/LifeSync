@@ -33,6 +33,12 @@
 - [開発エージェント規約](AGENTS.md) — Codexなどが守るルール
 - [GitHub Issues](../../issues) — LS-01〜LS-27の作業計画（未完了はLS-18のみ）
 
+## AIエージェント開発環境
+
+- [設計と実績の記録](docs/agent-env/design.md) — AIエージェント開発環境の設計と運用実績
+- [トークンコスト計測](docs/agent-env/measurement.md) — エージェント作業のトークンコストの計測結果
+- [lifesync-agentプラグイン](plugins/lifesync-agent/) — LifeSync向けのClaude Codeプラグイン
+
 ## 開発の始め方
 
 Python **3.12.x**、Node.js **22.23.5**（`.nvmrc`）、npm **10.9.9**、uv **0.13.8** を使います。

@@ -1,0 +1,8 @@
+{
+  "name": "lifesync-agent",
+  "description": "LifeSyncのIssueに着手する前の作業前チェックリストを作る、計画専用skillを含むプラグイン",
+  "version": "0.1.0",
+  "author": {
+    "name": "New119"
+  }
+}

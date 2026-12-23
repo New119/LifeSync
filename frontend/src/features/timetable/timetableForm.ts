@@ -156,6 +156,15 @@ export function classesFrom(
   return classes
 }
 
+// Count limits of a timetable. Keep these the same as MAX_PERIODS, MAX_TERMS,
+// MAX_CLASSES and MAX_BREAKS in backend/app/schemas/timetables.py.
+export const MAX_PERIODS = 12
+export const MAX_TERMS = 6
+// Classes are counted after classesFrom merges consecutive periods, as the API
+// receives them. The API applies this limit to each term and to the total.
+export const MAX_CLASSES = 120
+export const MAX_BREAKS = 60
+
 export type FormErrors = string[]
 
 const minutes = (value: string) =>
@@ -172,6 +181,10 @@ export function validate(form: TimetableForm): FormErrors {
   if (!form.name.trim() || [...form.name.trim()].length > 40)
     errors.push('時間割の名前を40文字以内で入力してください。')
   if (!form.periods.length) errors.push('時限を1つ以上設定してください。')
+  if (form.periods.length > MAX_PERIODS)
+    errors.push(
+      `時限は${MAX_PERIODS}件までです（現在${form.periods.length}件）。`,
+    )
   const sorted = [...form.periods].sort((a, b) => a.number - b.number)
   sorted.forEach((p, index) => {
     const start = minutes(p.start),
@@ -190,6 +203,18 @@ export function validate(form: TimetableForm): FormErrors {
   const within = (start: string, end: string) =>
     start && end && start >= first && end <= last
   if (!form.terms.length) errors.push('授業期間を1つ以上設定してください。')
+  if (form.terms.length > MAX_TERMS)
+    errors.push(
+      `授業期間は${MAX_TERMS}件までです（現在${form.terms.length}件）。`,
+    )
+  const classCount = form.terms.reduce(
+    (sum, term) => sum + classesFrom(term.cells, form.periods).length,
+    0,
+  )
+  if (classCount > MAX_CLASSES)
+    errors.push(
+      `授業は全授業期間の合計で${MAX_CLASSES}件までです（現在${classCount}件）。`,
+    )
   form.terms.forEach((term, index) => {
     const label = term.name.trim() || `授業期間${index + 1}`
     if (!term.name.trim() || [...term.name.trim()].length > 20)
@@ -198,6 +223,11 @@ export function validate(form: TimetableForm): FormErrors {
       errors.push(`${label}の開始日と終了日を確認してください。`)
     else if (!within(term.start_on, term.end_on))
       errors.push(`${label}は${first}〜${last}の間にしてください。`)
+    const termClassCount = classesFrom(term.cells, form.periods).length
+    if (termClassCount > MAX_CLASSES)
+      errors.push(
+        `${label}の授業は1授業期間あたり${MAX_CLASSES}件までです（現在${termClassCount}件）。`,
+      )
     for (const cell of Object.values(term.cells))
       if (
         [...cell.name.trim()].length > 40 ||
@@ -207,6 +237,10 @@ export function validate(form: TimetableForm): FormErrors {
         break
       }
   })
+  if (form.breaks.length > MAX_BREAKS)
+    errors.push(
+      `休みは${MAX_BREAKS}件までです（現在${form.breaks.length}件）。`,
+    )
   form.breaks.forEach((item, index) => {
     const label = item.name.trim() || `休み${index + 1}`
     if (!item.name.trim() || [...item.name.trim()].length > 40)

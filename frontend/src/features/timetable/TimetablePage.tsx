@@ -269,7 +269,6 @@ function TimetableEditor({
         </div>
         <div className="timetable-actions">
           <Button
-            disabled={periods.length >= 12}
             onClick={() => {
               const last = periods.at(-1)
               set({
@@ -420,7 +419,6 @@ function TimetableEditor({
           </fieldset>
         ))}
         <Button
-          disabled={form.terms.length >= 6}
           onClick={() =>
             set({
               terms: [
@@ -507,7 +505,6 @@ function TimetableEditor({
           </div>
         ))}
         <Button
-          disabled={form.breaks.length >= 60}
           onClick={() =>
             set({
               breaks: [

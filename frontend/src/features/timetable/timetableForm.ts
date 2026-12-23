@@ -161,7 +161,7 @@ export function classesFrom(
 export const MAX_PERIODS = 12
 export const MAX_TERMS = 6
 // Classes are counted after classesFrom merges consecutive periods, as the API
-// receives them. The API also limits each term to 120, which the total covers.
+// receives them. The API applies this limit to each term and to the total.
 export const MAX_CLASSES = 120
 export const MAX_BREAKS = 60
 
@@ -223,6 +223,11 @@ export function validate(form: TimetableForm): FormErrors {
       errors.push(`${label}の開始日と終了日を確認してください。`)
     else if (!within(term.start_on, term.end_on))
       errors.push(`${label}は${first}〜${last}の間にしてください。`)
+    const termClassCount = classesFrom(term.cells, form.periods).length
+    if (termClassCount > MAX_CLASSES)
+      errors.push(
+        `${label}の授業は1授業期間あたり${MAX_CLASSES}件までです（現在${termClassCount}件）。`,
+      )
     for (const cell of Object.values(term.cells))
       if (
         [...cell.name.trim()].length > 40 ||

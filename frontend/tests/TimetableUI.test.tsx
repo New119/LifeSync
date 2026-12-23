@@ -130,6 +130,23 @@ describe('timetableForm', () => {
     ])
   })
 
+  it('1授業期間の121件は、合計とは別のエラーでも示す', () => {
+    const form = emptyForm(2026)
+    // 1授業期間に121件を置くには、7曜日×18時限が要る。
+    form.periods = Array.from({ length: 18 }, (_, i) => ({
+      number: i + 1,
+      start: `${String(i).padStart(2, '0')}:00`,
+      end: `${String(i).padStart(2, '0')}:50`,
+    }))
+    form.terms = [form.terms[0]]
+    fillCells(form, 121)
+    expect(validate(form)).toEqual([
+      '時限は12件までです（現在18件）。',
+      '授業は全授業期間の合計で120件までです（現在121件）。',
+      '前期の授業は1授業期間あたり120件までです（現在121件）。',
+    ])
+  })
+
   it('続くコマの同じ授業は1件と数える', () => {
     const form = emptyForm(2026)
     form.periods = twelvePeriods()
@@ -364,6 +381,20 @@ it('入力に誤りがあれば保存せずに理由を示す', async () => {
   fireEvent.click(screen.getByRole('button', { name: '時間割を保存' }))
   expect(
     await screen.findByText('休み1の名前を40文字以内で入力してください。'),
+  ).toBeInTheDocument()
+  expect(fetcher.mock.calls.some(([, i]) => i?.method === 'POST')).toBe(false)
+})
+
+it('上限を超えても追加ボタンは押せて、保存時にエラーを示す', async () => {
+  const fetcher = mockApi()
+  mount('/timetable')
+  const add = await screen.findByRole('button', { name: '＋ 授業期間を追加' })
+  // 既定の2件に5件足して、上限の6件を超える。
+  for (let i = 0; i < 5; i++) fireEvent.click(add)
+  expect(add).toBeEnabled()
+  fireEvent.click(screen.getByRole('button', { name: '時間割を保存' }))
+  expect(
+    await screen.findByText('授業期間は6件までです（現在7件）。'),
   ).toBeInTheDocument()
   expect(fetcher.mock.calls.some(([, i]) => i?.method === 'POST')).toBe(false)
 })

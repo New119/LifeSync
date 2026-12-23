@@ -384,7 +384,15 @@ plugins/lifesync-agent/
 - `claude plugin validate ./plugins/lifesync-agent`（Claude Code 2.1.356）：**Validation passed**。skill `lifesync-agent:lifesync-issue-start` を提供すると表示された。
   - 同じ出力に、マーケットプレイス（plugin directory）へ提出する場合の指摘が出た。READMEの語数不足（40語以上が必要）、LICENSEがない、アイコンがない。今回は公開しないので対応していない。これらは検証結果（passed）を変えない。
 - `claude --plugin-dir ./plugins/lifesync-agent plugin details lifesync-agent`：プラグインが読み込まれ、Skills (1) に `lifesync-issue-start` が出た。常時の追加トークンは約48、skill実行時は約480（CLIの見積もり）。
-- skill本体の実行（チェックリストを出させる試運転）は**未実施**。作業環境のClaude Codeにサインインしていないため。
+- skill本体の試運転は**成功**（2026-12-23、利用者が実施）。
+  - 実行方法：`claude --plugin-dir ./plugins/lifesync-agent` で起動し、`/lifesync-agent:lifesync-issue-start 76` を実行した。
+  - 結果：チェックリストが出力され、承認待ちで停止した。ファイル変更はなかった（未追跡の `.claude/worktrees/` のみ）。
+  - チェックリストの要点：
+    - 上限値（時限12・授業期間6・授業120・休み60）をbackendの定数で確認した。
+    - 読む資料をAGENTS.mdの索引から選んだ。
+    - 変更候補ファイルを確認済み／推測に分けた。
+    - 未決定事項を提示した。
+  - Issue #76 の実装は承認していないため、計画で止めたままにしている。
 
 ### 10.4 既存のskillを残した理由
 

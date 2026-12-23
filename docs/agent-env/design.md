@@ -423,7 +423,7 @@ plugins/lifesync-agent/
 | | 計画用 | 実装用 |
 | --- | --- | --- |
 | `permissions` | `contents: read`、`issues: write`、`id-token: write` | `contents: write`、`pull-requests: write`、`issues: write`、`id-token: write` |
-| 許可ツール | 読み取りとIssueの閲覧・コメント | 編集、git、PR作成、テスト実行を追加 |
+| 許可ツール | 読み取りとIssueの閲覧・コメント | 編集、git、PRの作成・一覧・編集、テスト実行を追加 |
 | 上限 | 20ターン・10分 | 40ターン・30分 |
 
 **制限の効き方には限界がある。**
@@ -456,4 +456,4 @@ pushに使うため、checkoutの認証情報は残している。11.2のとお�
 
 ### 11.6 検証状況
 
-**試運転は未実施。** 起動条件、計画・承認コメントの判別（`viewerDidAuthor` を含む）、ブランチとドラフトPRの作成・再利用、40ターン・30分で足りるかは、いずれも確かめていない。テスト実行の環境も未確認（workflowに `uv` やNode.jsのバージョンを用意する手順は入れていない）。
+**試運転は未実施。** 起動条件、計画・承認コメントの判別（`viewerDidAuthor` を含む）、ブランチとドラフトPRの作成・再利用、40ターン・30分で足りるかは、いずれも確かめていない。テスト実行のために、checkoutの後で `uv`（0.13.8）とNode.js（ルートの `.nvmrc`）を用意する。版は `ci.yml` と同じ。依存の導入（`uv sync`、`npm ci`）はClaudeが行う。この環境で実際にテストが通るかは未確認。PostgreSQLのサービスとPlaywrightのブラウザは用意していないため、それらが必要なテストは実行できない可能性がある。

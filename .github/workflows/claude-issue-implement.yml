@@ -30,6 +30,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # テスト実行環境。版はci.ymlと合わせる。依存の導入はClaudeが行う。
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.8'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
       - name: Implement the approved plan
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         with:
@@ -50,7 +61,8 @@ jobs:
             - commitしてそのブランチにpushします。force pushはしません。
 
             ## 3. ドラフトPR
-            - `gh pr create --draft --base main` で作成します。同じブランチのPRが既にある場合は新しく作らず、pushでそのPRを更新します（`gh pr create` が既存PRのURLを表示します）。
+            - まず `gh pr list --head claude/issue-${{ github.event.issue.number }} --state open` で、同じブランチのPRがあるか確認します。無ければ `gh pr create --draft --base main` で作成します。
+            - 同じブランチのPRが既にある場合は新しく作らず、pushでそのPRを更新し、`gh pr edit` でPR本文（実施したテストと結果、未実施のテスト）も最新の内容に更新します。
             - PR本文には `Closes #${{ github.event.issue.number }}`、実施したテストと結果、未実施のテストを明記します。
             - PRのURLをIssueに1回だけコメントします。同じURLのコメントが既にあれば、追加しません。
 
@@ -66,4 +78,4 @@ jobs:
           claude_args: |
             --model claude-sonnet-5-5
             --max-turns 40
-            --allowedTools "Read,Edit,Write,Grep,Glob,Skill,Bash(git:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(npm:*),Bash(npx:*),Bash(uv:*),Bash(pytest:*),Bash(python:*)"
+            --allowedTools "Read,Edit,Write,Grep,Glob,Skill,Bash(git:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr list:*),Bash(gh pr edit:*),Bash(npm:*),Bash(npx:*),Bash(uv:*),Bash(pytest:*),Bash(python:*)"
